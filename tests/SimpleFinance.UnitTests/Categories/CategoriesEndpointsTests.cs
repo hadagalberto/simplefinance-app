@@ -138,8 +138,10 @@ public class CategoriesEndpointsTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    [Fact]
-    public async Task CreateCategory_InvalidType_Returns400()
+    [Theory]
+    [InlineData("NotARealType")]
+    [InlineData("999")]
+    public async Task CreateCategory_InvalidType_Returns400(string type)
     {
         using var factory = new CategoriesApiFactory();
         using var client = factory.CreateClient();
@@ -147,9 +149,39 @@ public class CategoriesEndpointsTests
 
         var response = await client.SendAsync(AuthedPost(
             "/api/categories", accessToken,
-            new { name = "Odd", type = "NotARealType" }));
+            new { name = "Odd", type }));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task CategoryTree_RejectsCyclesAndDeletionOfAParentWithChildren()
+    {
+        using var factory = new CategoriesApiFactory();
+        using var client = factory.CreateClient();
+        var (token, userId) = await SetupAndLoginAsync(client);
+        var parent = await SeedCategoryAsync(factory, userId, "Synthetic parent", CategoryType.Expense);
+        using var add = AuthedPost("/api/categories", token, new { name = "Synthetic child", type = "Expense", parentCategoryId = parent.Id });
+        using var added = await client.SendAsync(add);
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        var childId = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // A tree cannot contain a cycle. Reject a self-link and a path through a descendant.
+        foreach (var proposedParent in new[] { parent.Id, childId })
+        {
+            using var edit = AuthedPut($"/api/categories/{parent.Id}", token,
+                new { name = parent.Name, type = "Expense", parentCategoryId = proposedParent });
+            using var rejected = await client.SendAsync(edit);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+
+        // Removing the parent would orphan its child and make the hierarchy disappear in the UI.
+        using var deleteParent = AuthedDelete($"/api/categories/{parent.Id}", token);
+        using var parentResult = await client.SendAsync(deleteParent);
+        Assert.Equal(HttpStatusCode.Conflict, parentResult.StatusCode);
+        using var deleteChild = AuthedDelete($"/api/categories/{childId}", token);
+        using var childResult = await client.SendAsync(deleteChild);
+        Assert.Equal(HttpStatusCode.NoContent, childResult.StatusCode);
     }
 
     [Fact]

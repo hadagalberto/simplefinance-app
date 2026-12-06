@@ -594,7 +594,9 @@ public static class AiEndpoints
             return Results.BadRequest(new { error = "month must be in YYYY-MM format." });
         }
 
-        var nextMonthStartUtc = monthStartUtc.AddMonths(1);
+        var nextMonthStartUtc = monthStartUtc.Year == 9999 && monthStartUtc.Month == 12
+            ? DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc)
+            : monthStartUtc.AddMonths(1);
 
         var settings = await settingsService.GetAsync(userId.Value, ct);
         var features = await usageQueries.GetMonthlySpendByFeatureAsync(userId.Value, monthStartUtc, nextMonthStartUtc, ct);

@@ -61,6 +61,23 @@ public class RecoveryCodeServiceTests
     }
 
     [Fact]
+    public async Task ConsumeAsync_StaleConcurrentReaderCannotConsumeTheSameCode()
+    {
+        var options = new DbContextOptionsBuilder<SimpleFinanceDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var winner = new SimpleFinanceDbContext(options);
+        await using var contender = new SimpleFinanceDbContext(options);
+        var userId = Guid.NewGuid();
+        var code = (await new RecoveryCodeService(winner).GenerateAsync(userId))[0];
+        var stale = await contender.RecoveryCodes.SingleAsync(row => row.CodeHash == Sha256Hex(code));
+
+        // Both requests can read UsedAt as null. Only the first update may consume a single-use code.
+        Assert.Null(stale.UsedAt);
+        Assert.Equal(RecoveryCodeConsumeOutcome.Success, (await new RecoveryCodeService(winner).ConsumeAsync(userId, code)).Outcome);
+        Assert.Equal(RecoveryCodeConsumeOutcome.AlreadyUsed, (await new RecoveryCodeService(contender).ConsumeAsync(userId, code)).Outcome);
+    }
+
+    [Fact]
     public async Task ConsumeAsync_CodeThatWasNeverIssued_ReturnsNotFound_DistinctFromAlreadyUsed()
     {
         await using var db = CreateDbContext();

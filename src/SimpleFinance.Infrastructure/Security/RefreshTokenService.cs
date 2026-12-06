@@ -63,6 +63,22 @@ public class RefreshTokenService : IRefreshTokenService
             return RefreshRotationResult.Invalid;
         }
 
+        try
+        {
+            return await RotateTokenAsync(token, ct);
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Count == 1 && ex.Entries[0].Entity == token)
+        {
+            var entry = _db.Entry(token);
+            await entry.ReloadAsync(ct);
+            return entry.State == EntityState.Detached
+                ? RefreshRotationResult.Invalid
+                : await RotateTokenAsync(token, ct);
+        }
+    }
+
+    private async Task<RefreshRotationResult> RotateTokenAsync(RefreshToken token, CancellationToken ct)
+    {
         var now = DateTime.UtcNow;
 
         if (token.RevokedAt is not null)
@@ -103,7 +119,16 @@ public class RefreshTokenService : IRefreshTokenService
         token.UpdatedAt = now;
 
         _db.RefreshTokens.Add(newToken);
-        await _db.SaveChangesAsync(ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // SaveChanges rolls back the replacement insert on relational providers.
+            _db.Entry(newToken).State = EntityState.Detached;
+            throw;
+        }
 
         return RefreshRotationResult.Succeeded(newPlaintext, newExpiresAt, token.UserId);
     }
@@ -119,40 +144,40 @@ public class RefreshTokenService : IRefreshTokenService
             return;
         }
 
-        token.RevokedAt = DateTime.UtcNow;
-        token.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await RevokeActiveTokensAsync(_db.RefreshTokens.Where(rt => rt.Id == token.Id), DateTime.UtcNow, ct);
     }
 
-    public async Task RevokeAllForUserAsync(Guid userId, CancellationToken ct = default)
+    public Task RevokeAllForUserAsync(Guid userId, CancellationToken ct = default) =>
+        RevokeActiveTokensAsync(_db.RefreshTokens.Where(rt => rt.UserId == userId), DateTime.UtcNow, ct);
+
+    private Task RevokeFamilyAsync(Guid familyId, DateTime now, CancellationToken ct) =>
+        RevokeActiveTokensAsync(_db.RefreshTokens.Where(rt => rt.FamilyId == familyId), now, ct);
+
+    private async Task RevokeActiveTokensAsync(IQueryable<RefreshToken> tokens, DateTime now, CancellationToken ct)
     {
-        var now = DateTime.UtcNow;
-        var activeTokens = await _db.RefreshTokens
-            .Where(rt => rt.UserId == userId && rt.RevokedAt == null)
-            .ToListAsync(ct);
-
-        foreach (var token in activeTokens)
+        while (true)
         {
-            token.RevokedAt = now;
-            token.UpdatedAt = now;
+            var active = await tokens.Where(rt => rt.RevokedAt == null).ToListAsync(ct);
+            foreach (var token in active)
+            {
+                token.RevokedAt = now;
+                token.UpdatedAt = now;
+            }
+
+            try
+            {
+                await _db.SaveChangesAsync(ct);
+                return;
+            }
+            catch (DbUpdateConcurrencyException ex) when (ex.Entries.All(e => e.Entity is RefreshToken token && active.Contains(token)))
+            {
+                // A token rotated after our read. Read the family again to include its successor.
+                foreach (var token in active)
+                {
+                    _db.Entry(token).State = EntityState.Detached;
+                }
+            }
         }
-
-        await _db.SaveChangesAsync(ct);
-    }
-
-    private async Task RevokeFamilyAsync(Guid familyId, DateTime now, CancellationToken ct)
-    {
-        var activeFamilyTokens = await _db.RefreshTokens
-            .Where(rt => rt.FamilyId == familyId && rt.RevokedAt == null)
-            .ToListAsync(ct);
-
-        foreach (var token in activeFamilyTokens)
-        {
-            token.RevokedAt = now;
-            token.UpdatedAt = now;
-        }
-
-        await _db.SaveChangesAsync(ct);
     }
 
     private static string GenerateOpaqueToken() =>

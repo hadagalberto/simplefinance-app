@@ -8,8 +8,7 @@ namespace SimpleFinance.Infrastructure.Notifications;
 /// selection (Telegram/Email -> the single matching channel; Both -> every registered channel)
 /// and dispatches to each. T-08-03 (mitigate): a per-channel try/catch means one channel's
 /// exception (network failure, invalid token) never propagates and never blocks the sibling
-/// channel or the caller (AlertEvaluationJob, a later Phase 8 plan) -- DispatchAsync itself
-/// never throws.
+/// channel or the caller. Cancellation requested by the caller stops dispatch.
 /// </summary>
 public sealed class NotificationDispatcher(
     IEnumerable<INotificationChannel> channels,
@@ -28,6 +27,7 @@ public sealed class NotificationDispatcher(
 
         foreach (var channel in targets)
         {
+            ct.ThrowIfCancellationRequested();
             if (!channel.IsConfigured)
             {
                 logger.LogDebug(
@@ -40,12 +40,11 @@ public sealed class NotificationDispatcher(
             {
                 await channel.SendAsync(title, message, recipientEmail, ct);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogError(
-                    ex,
-                    "Notification channel {ChannelType} failed to dispatch — continuing to next channel",
-                    channel.Type);
+                    "Notification channel {ChannelType} failed to dispatch ({ErrorType})",
+                    channel.Type, ex.GetType().Name);
             }
         }
     }

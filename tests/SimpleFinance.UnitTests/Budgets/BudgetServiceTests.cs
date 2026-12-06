@@ -157,6 +157,29 @@ public class BudgetServiceTests
     }
 
     [Fact]
+    public async Task GetBudgetsForMonthAsync_IncludesLastMicrosecondAndExcludesNextMonth()
+    {
+        var userId = Guid.NewGuid();
+        await using var db = CreateDbContext();
+        var category = NewCategory(userId, "Synthetic category");
+        var account = NewAccount(userId, AccountType.Bank, 100m);
+        db.Categories.Add(category);
+        db.Accounts.Add(account);
+        db.Budgets.Add(NewBudget(userId, category.Id, 2024, 2, 100m));
+        db.Transactions.AddRange(
+            NewTransaction(userId, account.Id, new DateTime(2024, 2, 29, 23, 59, 59, 999, 999, DateTimeKind.Utc),
+                25m, TransactionType.Debit, categoryId: category.Id),
+            NewTransaction(userId, account.Id, new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc),
+                40m, TransactionType.Debit, categoryId: category.Id));
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).GetBudgetsForMonthAsync(userId, 2024, 2, CancellationToken.None);
+
+        // The leap-day transaction belongs to February. The transaction at midnight belongs to March.
+        Assert.Equal(25m, Assert.Single(result.Items).SpentAmount);
+    }
+
+    [Fact]
     public async Task GetBudgetsForMonthAsync_ExcludesTransferAndHiddenTransactions_FromSpentAmount()
     {
         var userId = Guid.NewGuid();

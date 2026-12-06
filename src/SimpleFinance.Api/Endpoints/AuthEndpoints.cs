@@ -3,6 +3,7 @@ using System.Security.Claims;
 using FluentValidation;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using SimpleFinance.Application.Auth;
 using SimpleFinance.Application.Auth.ChangePassword;
 using SimpleFinance.Application.Auth.Login;
@@ -22,6 +23,7 @@ public static class AuthEndpoints
 {
     public const string RefreshCookieName = "refresh_token";
     private const string AuthCookiePath = "/api/auth";
+    private static readonly SemaphoreSlim SetupGate = new(1);
 
     public static void MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
@@ -50,9 +52,28 @@ public static class AuthEndpoints
     {
         await validator.ValidateAndThrowAsync(command, ct);
 
-        // T-01-15: Users has no soft-delete filter (User inherits AuditableEntity, not
-        // UserOwnedEntity), so IgnoreQueryFilters is a no-op safeguard here — kept explicit so
-        // this check never silently breaks if that ever changes.
+        await SetupGate.WaitAsync(ct);
+        try
+        {
+            return await CreateOwnerAsync(command, db, passwordHasher, categorySeeder, ct);
+        }
+        finally
+        {
+            SetupGate.Release();
+        }
+    }
+
+    private static async Task<IResult> CreateOwnerAsync(SetupUserCommand command, SimpleFinanceDbContext db,
+        IPasswordHasher passwordHasher, CategorySeeder categorySeeder, CancellationToken ct)
+    {
+        await using var transaction = db.Database.IsNpgsql() ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (transaction is not null)
+        {
+            // Different email addresses do not collide on the unique email index. Serialize
+            // the empty-table check and insert across API instances before reading Users.
+            await db.Database.ExecuteSqlRawAsync("LOCK TABLE \"Users\" IN SHARE ROW EXCLUSIVE MODE", ct);
+        }
+
         if (await db.Users.IgnoreQueryFilters().AnyAsync(ct))
         {
             return SetupAlreadyCompleted();
@@ -75,17 +96,19 @@ public static class AuthEndpoints
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Users_Email" })
         {
-            // T-01-15: fallback for the race between the Any() check above and this insert —
-            // the unique index on Email/single-row expectation rejects a concurrent second
-            // setup call at the DB level; treat it identically to the ordinary "locked" path.
             return SetupAlreadyCompleted();
         }
 
         // CAT-01: seed the default category tree/mappings synchronously in the same request --
         // no timing gap between the user existing and having a usable category tree.
         await categorySeeder.SeedForUserAsync(user.Id, ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
 
         return Results.Created($"/api/auth/setup", new { userId = user.Id, email = user.Email });
     }

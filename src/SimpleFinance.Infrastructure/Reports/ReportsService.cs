@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SimpleFinance.Application.Common;
 using SimpleFinance.Domain.Entities;
 using SimpleFinance.Infrastructure.Persistence;
 using SimpleFinance.Infrastructure.Recurring;
@@ -65,7 +66,7 @@ public sealed class ReportsService(
     /// <summary>
     /// Loads the user's category-scoped Budget rows for (year, month) (CategoryId != null,
     /// excluding the global cap), computes the period's [start, end] via the same inclusive-range
-    /// convention BudgetService.GetPeriodRange uses, calls
+    /// convention as the budget service, calls
     /// DashboardQueries.GetCategorySpendAsync once for that period, and joins each budget row to
     /// its matching spend row (0 when uncategorized-in-spend-but-budgeted).
     /// </summary>
@@ -81,7 +82,7 @@ public sealed class ReportsService(
             return [];
         }
 
-        var (periodStart, periodEnd) = GetPeriodRange(year, month);
+        var (periodStart, periodEnd) = UtcCalendar.MonthBounds(year, month);
         var spendRows = await dashboardQueries.GetCategorySpendAsync(userId, periodStart, periodEnd, ct);
 
         var categoryIds = budgets.Select(b => b.CategoryId!.Value).Distinct().ToList();
@@ -103,14 +104,4 @@ public sealed class ReportsService(
         return new BudgetRealizedRow(categoryId, categoryName, budget.LimitAmount, realizedAmount, variance);
     }
 
-    // Inclusive [first day 00:00:00 UTC, last day 23:59:59 UTC] range -- matches
-    // DashboardQueries.cs's/BudgetService.GetPeriodRange's documented period-boundary convention
-    // exactly, replicated here since ReportsService (Infrastructure) has no shared dependency on
-    // BudgetService's private helper.
-    private static (DateTime Start, DateTime End) GetPeriodRange(int year, int month)
-    {
-        var start = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var end = new DateTime(year, month, DateTime.DaysInMonth(year, month), 23, 59, 59, DateTimeKind.Utc);
-        return (start, end);
-    }
 }

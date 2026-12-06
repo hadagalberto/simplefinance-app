@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SimpleFinance.Application.Budgets;
+using SimpleFinance.Application.Common;
 using SimpleFinance.Infrastructure.Persistence;
 using SimpleFinance.Infrastructure.Reporting;
 
@@ -109,11 +110,8 @@ public sealed class DashboardService(SimpleFinanceDbContext db, DashboardQueries
     public async Task<IncomeExpenseResult> GetIncomeExpenseAsync(Guid userId, int monthsBack, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
-        var currentMonthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var (currentMonthStart, rangeEnd) = UtcCalendar.MonthBounds(now.Year, now.Month);
         var rangeStartMonth = currentMonthStart.AddMonths(-(monthsBack - 1));
-        var rangeEnd = new DateTime(
-            currentMonthStart.Year, currentMonthStart.Month,
-            DateTime.DaysInMonth(currentMonthStart.Year, currentMonthStart.Month), 23, 59, 59, DateTimeKind.Utc);
 
         var rows = await dashboardQueries.GetIncomeExpenseByMonthAsync(userId, rangeStartMonth, rangeEnd, ct);
         var byMonth = rows.ToDictionary(r => (r.Year, r.Month));
@@ -164,8 +162,7 @@ public sealed class DashboardService(SimpleFinanceDbContext db, DashboardQueries
             return new AtRiskBudgetsResult([]);
         }
 
-        var periodStart = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var periodEnd = new DateTime(year, month, DateTime.DaysInMonth(year, month), 23, 59, 59, DateTimeKind.Utc);
+        var (periodStart, periodEnd) = UtcCalendar.MonthBounds(year, month);
         var spendRows = await dashboardQueries.GetCategorySpendAsync(userId, periodStart, periodEnd, ct);
 
         var categoryIds = budgets.Select(b => b.CategoryId!.Value).Distinct().ToList();

@@ -48,6 +48,7 @@ public static class ExportEndpoints
         decimal? amountMax,
         string? search,
         ExportService exportService,
+        HttpRequest request,
         ClaimsPrincipal principal,
         CancellationToken ct)
     {
@@ -63,7 +64,9 @@ public static class ExportEndpoints
         }
 
         var filters = new TransactionExportFilters(
-            dateFrom, dateTo, accountId, categoryId, type, status, amountMin, amountMax, search);
+            dateFrom is { } start ? QueryDates.AsUtc(start) : null,
+            dateTo is { } end ? QueryDates.InclusiveEnd(request, end) : null,
+            accountId, categoryId, type, status, amountMin, amountMax, search);
         var table = await exportService.BuildTransactionsTableAsync(userId.Value, filters, ct);
 
         var fileName = $"transactions-{DateTime.UtcNow:yyyyMMdd}";
@@ -80,6 +83,7 @@ public static class ExportEndpoints
         int? month,
         ExportService exportService,
         ReportsService reportsService,
+        HttpRequest request,
         ClaimsPrincipal principal,
         CancellationToken ct)
     {
@@ -99,7 +103,20 @@ public static class ExportEndpoints
             return Results.BadRequest(new { error = "format must be csv or xlsx." });
         }
 
-        var query = new ReportExportQuery(dateFrom, dateTo, days, year, month);
+        if (reportType == "net-worth-evolution" && days is not (null or 30 or 90 or 365))
+        {
+            return Results.BadRequest(new { error = "days must be exactly 30, 90, or 365." });
+        }
+
+        if (reportType == "budget-realized-vs-planned" && (year is < 1 or > 9999 || month is < 1 or > 12))
+        {
+            return Results.BadRequest(new { error = "year must be between 1 and 9999 and month between 1 and 12." });
+        }
+
+        var query = new ReportExportQuery(
+            dateFrom is { } start ? QueryDates.AsUtc(start) : null,
+            dateTo is { } end ? QueryDates.InclusiveEnd(request, end) : null,
+            days, year, month);
 
         ExportTable table;
         try

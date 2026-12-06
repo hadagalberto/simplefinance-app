@@ -38,6 +38,29 @@ public class ReportsEndpointsTests
     }
 
     [Fact]
+    public async Task InvalidCalendarMonthAndExportDayCount_ReturnBadRequest()
+    {
+        using var factory = new ReportsApiFactory();
+        using var client = factory.CreateClient();
+        var token = await SetupAndLoginAsync(client);
+
+        // The Gregorian calendar has 12 months. Net-worth reports allow 30, 90 and 365 days.
+        string[] paths =
+        [
+            "/api/budgets?year=2026&month=13",
+            "/api/reports/budget-realized-vs-planned?year=0&month=1",
+            "/api/export/reports/budget-realized-vs-planned?format=csv&month=13",
+            "/api/export/reports/net-worth-evolution?format=csv&days=-1",
+        ];
+        foreach (var path in paths)
+        {
+            using var request = AuthedGet(path, token);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task GetSpendingByCategory_ValidToken_Returns200()
     {
         using var factory = new ReportsApiFactory();

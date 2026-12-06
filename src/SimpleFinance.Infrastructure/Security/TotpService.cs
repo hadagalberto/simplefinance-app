@@ -31,24 +31,26 @@ public class TotpService : ITotpService
         return $"otpauth://totp/{label}?secret={secret}&issuer={Issuer}&digits={Digits}&period={StepSeconds}";
     }
 
-    public bool VerifyCode(string secret, string code)
+    public bool VerifyCode(string secret, string code) => MatchTimeStep(secret, code) is not null;
+
+    public static long? MatchTimeStep(string secret, string code)
     {
         if (string.IsNullOrWhiteSpace(secret) || string.IsNullOrWhiteSpace(code))
         {
-            return false;
+            return null;
         }
 
         try
         {
             var keyBytes = Base32Encoding.ToBytes(secret);
             var totp = new Totp(keyBytes, step: StepSeconds, totpSize: Digits);
-            return totp.VerifyTotp(code, out _, ToleranceWindow);
+            return totp.VerifyTotp(code, out var timeStep, ToleranceWindow) ? timeStep : null;
         }
         catch (Exception)
         {
             // Malformed secret (not valid Base32) or malformed code must never throw out of a
             // verification call — just fail closed like any other invalid code.
-            return false;
+            return null;
         }
     }
 

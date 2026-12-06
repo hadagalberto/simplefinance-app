@@ -29,9 +29,11 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .IsRequired();
 
         builder.Property(u => u.TotpSecret)
+            .IsConcurrencyToken()
             .HasMaxLength(512);
 
         builder.Property(u => u.TotpEnabled)
+            .IsConcurrencyToken()
             .HasDefaultValue(false);
     }
 }

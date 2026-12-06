@@ -77,6 +77,12 @@ try
     builder.Services.AddScoped<ITotpService, TotpService>();
     builder.Services.AddScoped<ITotpSecretProtector, AesTotpSecretProtector>();
     builder.Services.AddScoped<IRecoveryCodeService, RecoveryCodeService>();
+    builder.Services.AddSingleton(_ => new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
+    {
+        PermitLimit = 10,
+        Window = TimeSpan.FromMinutes(1),
+        QueueLimit = 0,
+    }));
 
     // --- Pluggy client core (02-02): API-key cache/refresh, Connect Token, item CRUD, MFA,
     // webhook registration. Single extension method — later Pluggy-adjacent plans (02-03/05/07)
@@ -324,6 +330,18 @@ try
                 IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.Value.SigningKey)),
                 ClockSkew = TimeSpan.FromSeconds(30),
             };
+            options.Events = new JwtBearerEvents
+            {
+                OnTokenValidated = context =>
+                {
+                    var subject = context.Principal?.FindFirst("sub")?.Value;
+                    if (!Guid.TryParse(subject, out _) || context.Principal?.HasClaim("purpose", "2fa_pending") == true)
+                    {
+                        context.Fail("An access token is required.");
+                    }
+                    return Task.CompletedTask;
+                },
+            };
         });
 
     builder.Services.AddAuthorization();
@@ -340,7 +358,7 @@ try
     {
         options.AddPolicy(FrontendCorsPolicy, policy => policy
             .WithOrigins(corsAllowedOrigin)
-            .WithMethods("GET", "POST", "PATCH", "DELETE")
+            .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
             .WithHeaders("Content-Type", "Authorization")
             .AllowCredentials());
     });

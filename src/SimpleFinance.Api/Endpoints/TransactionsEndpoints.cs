@@ -52,6 +52,7 @@ public static class TransactionsEndpoints
         decimal? amountMax,
         string? search,
         SimpleFinanceDbContext db,
+        HttpRequest request,
         ClaimsPrincipal principal,
         CancellationToken ct)
     {
@@ -63,14 +64,16 @@ public static class TransactionsEndpoints
 
         var query = db.Transactions.Where(t => t.UserId == userId.Value);
 
-        if (dateFrom is not null)
+        if (dateFrom is { } from)
         {
-            query = query.Where(t => t.Date >= dateFrom.Value);
+            var start = QueryDates.AsUtc(from);
+            query = query.Where(t => t.Date >= start);
         }
 
-        if (dateTo is not null)
+        if (dateTo is { } to)
         {
-            query = query.Where(t => t.Date <= dateTo.Value);
+            var end = QueryDates.InclusiveEnd(request, to);
+            query = query.Where(t => t.Date <= end);
         }
 
         if (accountId is not null)
@@ -134,11 +137,16 @@ public static class TransactionsEndpoints
         var totalCount = await query.CountAsync(ct);
 
         var currentPage = page is null or < 1 ? 1 : page.Value;
+        var offset = (long)(currentPage - 1) * PageSize;
+        if (offset >= totalCount)
+        {
+            return Results.Ok(new { items = Array.Empty<object>(), page = currentPage, pageSize = PageSize, totalCount });
+        }
 
         var pagedIds = await query
             .OrderByDescending(t => t.Date)
             .ThenByDescending(t => t.Id)
-            .Skip((currentPage - 1) * PageSize)
+            .Skip((int)offset)
             .Take(PageSize)
             .Select(t => t.Id)
             .ToListAsync(ct);

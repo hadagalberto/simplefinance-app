@@ -2,6 +2,7 @@ using System.Globalization;
 using ClosedXML.Excel;
 using CsvHelper;
 using Microsoft.EntityFrameworkCore;
+using SimpleFinance.Application.Common;
 using SimpleFinance.Domain.Enums;
 using SimpleFinance.Infrastructure.Persistence;
 using SimpleFinance.Infrastructure.Reports;
@@ -198,7 +199,7 @@ public sealed class ExportService(SimpleFinanceDbContext db)
 
         foreach (var header in table.Headers)
         {
-            csv.WriteField(header);
+            csv.WriteField(EscapeSpreadsheetText(header));
         }
 
         csv.NextRecord();
@@ -207,11 +208,33 @@ public sealed class ExportService(SimpleFinanceDbContext db)
         {
             foreach (var cell in row)
             {
-                csv.WriteField(cell);
+                csv.WriteField(EscapeSpreadsheetText(cell));
             }
 
             csv.NextRecord();
         }
+    }
+
+    private static string EscapeSpreadsheetText(string value)
+    {
+        var trimmed = value.AsSpan().TrimStart();
+        var hasControlPrefix = value.AsSpan(0, value.Length - trimmed.Length).ContainsAny('\t', '\r', '\n');
+        if (!hasControlPrefix && (trimmed.IsEmpty || !"=+-@＝＋－＠".Contains(trimmed[0])))
+        {
+            return value;
+        }
+
+        // Preserve plain signed amounts. ASCII digits and the decimal point cannot express
+        // a formula operation, external reference or function call after the sign.
+        if (!hasControlPrefix && trimmed.Length > 1 && trimmed[0] is '+' or '-'
+            && !trimmed[1..].ContainsAnyExcept("0123456789.".AsSpan())
+            && decimal.TryParse(trimmed, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out _))
+        {
+            return value;
+        }
+
+        return "'" + value;
     }
 
     /// <summary>
@@ -364,9 +387,7 @@ public sealed class ExportService(SimpleFinanceDbContext db)
         return new ExportTable(["Category", "Planned", "Realized", "Variance"], tableRows);
     }
 
-    // Defaults to the current calendar month (inclusive [first day 00:00:00 UTC, last day
-    // 23:59:59 UTC]) when dateFrom/dateTo aren't both supplied -- matches
-    // ReportsService.GetPeriodRange's exact boundary convention (07-05-SUMMARY.md).
+    // Defaults to the full current UTC month when dateFrom/dateTo are not both supplied.
     private static (DateTime Start, DateTime End) ResolvePeriod(DateTime? dateFrom, DateTime? dateTo)
     {
         if (dateFrom is not null && dateTo is not null)
@@ -375,9 +396,7 @@ public sealed class ExportService(SimpleFinanceDbContext db)
         }
 
         var now = DateTime.UtcNow;
-        var start = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var end = new DateTime(now.Year, now.Month, DateTime.DaysInMonth(now.Year, now.Month), 23, 59, 59, DateTimeKind.Utc);
-        return (start, end);
+        return UtcCalendar.MonthBounds(now.Year, now.Month);
     }
 
     private static string FormatAmount(decimal amount) => amount.ToString("0.00", CultureInfo.InvariantCulture);

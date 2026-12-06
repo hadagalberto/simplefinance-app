@@ -34,6 +34,7 @@ public static class ReportsEndpoints
         DateTime? dateFrom,
         DateTime? dateTo,
         ReportsService reportsService,
+        HttpRequest request,
         ClaimsPrincipal principal,
         CancellationToken ct)
     {
@@ -48,7 +49,8 @@ public static class ReportsEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
-        var result = await reportsService.GetSpendingByCategoryAsync(userId.Value, dateFrom.Value, dateTo.Value, ct);
+        var result = await reportsService.GetSpendingByCategoryAsync(
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
         return Results.Ok(result);
     }
 
@@ -56,6 +58,7 @@ public static class ReportsEndpoints
         DateTime? dateFrom,
         DateTime? dateTo,
         ReportsService reportsService,
+        HttpRequest request,
         ClaimsPrincipal principal,
         CancellationToken ct)
     {
@@ -70,7 +73,8 @@ public static class ReportsEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
-        var result = await reportsService.GetIncomeExpenseAsync(userId.Value, dateFrom.Value, dateTo.Value, ct);
+        var result = await reportsService.GetIncomeExpenseAsync(
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
         return Results.Ok(result);
     }
 
@@ -100,6 +104,7 @@ public static class ReportsEndpoints
         DateTime? dateFrom,
         DateTime? dateTo,
         ReportsService reportsService,
+        HttpRequest request,
         ClaimsPrincipal principal,
         CancellationToken ct)
     {
@@ -114,7 +119,8 @@ public static class ReportsEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
-        var result = await reportsService.GetCashFlowByAccountAsync(userId.Value, dateFrom.Value, dateTo.Value, ct);
+        var result = await reportsService.GetCashFlowByAccountAsync(
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
         return Results.Ok(result);
     }
 
@@ -122,6 +128,7 @@ public static class ReportsEndpoints
         DateTime? dateFrom,
         DateTime? dateTo,
         ReportsService reportsService,
+        HttpRequest request,
         ClaimsPrincipal principal,
         CancellationToken ct)
     {
@@ -136,7 +143,8 @@ public static class ReportsEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
-        var result = await reportsService.GetCardStatementsAsync(userId.Value, dateFrom.Value, dateTo.Value, ct);
+        var result = await reportsService.GetCardStatementsAsync(
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
         return Results.Ok(result);
     }
 
@@ -171,6 +179,11 @@ public static class ReportsEndpoints
         if (year is null || month is null)
         {
             return Results.BadRequest(new { error = "year and month are required." });
+        }
+
+        if (year is < 1 or > 9999 || month is < 1 or > 12)
+        {
+            return Results.BadRequest(new { error = "year must be between 1 and 9999 and month between 1 and 12." });
         }
 
         var result = await reportsService.GetBudgetRealizedVsPlannedAsync(userId.Value, year.Value, month.Value, ct);

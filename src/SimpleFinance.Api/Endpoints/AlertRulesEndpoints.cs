@@ -195,11 +195,11 @@ public sealed class CreateAlertRuleValidator : AbstractValidator<CreateAlertRule
     public CreateAlertRuleValidator(SimpleFinanceDbContext db)
     {
         RuleFor(x => x.Type)
-            .Must(type => Enum.TryParse<AlertRuleType>(type, ignoreCase: true, out _))
+            .Must(type => Enum.TryParse<AlertRuleType>(type, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
             .WithMessage("type must be one of: BudgetThreshold, LowBalance, InvoiceDue, LargeTransaction, NewRecurring, SyncError, GoalReached.");
 
         RuleFor(x => x.Channel)
-            .Must(channel => Enum.TryParse<NotificationChannelType>(channel, ignoreCase: true, out _))
+            .Must(channel => Enum.TryParse<NotificationChannelType>(channel, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
             .WithMessage("channel must be one of: Telegram, Email, Both.");
 
         RuleFor(x => x.Threshold)
@@ -256,11 +256,11 @@ public sealed class UpdateAlertRuleValidator : AbstractValidator<UpdateAlertRule
     public UpdateAlertRuleValidator(SimpleFinanceDbContext db)
     {
         RuleFor(x => x.Type)
-            .Must(type => Enum.TryParse<AlertRuleType>(type, ignoreCase: true, out _))
+            .Must(type => Enum.TryParse<AlertRuleType>(type, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
             .WithMessage("type must be one of: BudgetThreshold, LowBalance, InvoiceDue, LargeTransaction, NewRecurring, SyncError, GoalReached.");
 
         RuleFor(x => x.Channel)
-            .Must(channel => Enum.TryParse<NotificationChannelType>(channel, ignoreCase: true, out _))
+            .Must(channel => Enum.TryParse<NotificationChannelType>(channel, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
             .WithMessage("channel must be one of: Telegram, Email, Both.");
 
         RuleFor(x => x.Threshold)
