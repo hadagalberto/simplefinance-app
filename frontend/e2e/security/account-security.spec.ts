@@ -13,7 +13,7 @@
 // Never log or annotate a password, the TOTP secret, a code or a recovery code.
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { test, expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
+import { test, expect, type BrowserContext, type Page, type Request, type TestInfo } from '@playwright/test'
 
 import { guardConsole, type ConsoleGuard } from '../support/fixtures'
 import { msUntilNextStep, stepOf, totp } from '../support/totp'
@@ -197,11 +197,21 @@ test('change password: meter, wrong current refused, old fails, new signs in', a
 
 test('enable two-factor with a computed TOTP and see 8 recovery codes', async () => {
   const testInfo = test.info()
+  let enrollmentRequests = 0
+  const countEnrollment = (request: Request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/auth/2fa/enable') {
+      enrollmentRequests++
+    }
+  }
+  page.on('request', countEnrollment)
   await page.goto('/settings/2fa/enable')
   await expect(page.locator('h1.sf-auth__title')).toHaveText(pt('auth', 'enable2fa.pageTitle'))
 
   const secretField = page.locator('#totp-secret')
   await expect(secretField).toHaveValue(/^[A-Z2-7]{16,}=*$/)
+  page.off('request', countEnrollment)
+  // Each POST replaces the pending secret. Replaying the mount effect can leave the QR out of sync.
+  expect(enrollmentRequests, 'one enrollment POST for the displayed secret').toBe(1)
   totpSecret = await secretField.inputValue()
   await page.getByRole('button', { name: pt('auth', 'enable2fa.qr.continue'), exact: true }).click()
   await expect(otpBoxes()).toHaveCount(6)
