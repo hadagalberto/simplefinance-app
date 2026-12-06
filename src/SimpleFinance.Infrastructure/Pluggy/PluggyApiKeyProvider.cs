@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Net;
 using Microsoft.Extensions.Options;
 using SimpleFinance.Infrastructure.Pluggy.Dtos;
 
@@ -56,6 +57,11 @@ public sealed class PluggyApiKeyProvider
 
     private async Task<string> RefreshAsync(bool forceIgnoreMargin, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(_options.ClientId) || string.IsNullOrWhiteSpace(_options.ClientSecret))
+        {
+            throw new PluggyCredentialsException();
+        }
+
         // Captured BEFORE waiting on the lock: if another caller already completed a refresh
         // while we were waiting (issued a newer key than what we saw at entry), we reuse it
         // instead of a duplicate POST /auth — this is what makes concurrent GetApiKeyAsync AND
@@ -79,10 +85,18 @@ public sealed class PluggyApiKeyProvider
                 "/auth",
                 new PluggyAuthRequest(_options.ClientId, _options.ClientSecret),
                 ct);
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                throw new PluggyCredentialsException();
+            }
+
             response.EnsureSuccessStatusCode();
 
-            var body = await response.Content.ReadFromJsonAsync<PluggyAuthResponse>(cancellationToken: ct)
-                ?? throw new InvalidOperationException("Pluggy POST /auth returned an empty response body.");
+            var body = await response.Content.ReadFromJsonAsync<PluggyAuthResponse>(cancellationToken: ct);
+            if (string.IsNullOrWhiteSpace(body?.ApiKey))
+            {
+                throw new InvalidDataException("Pluggy POST /auth did not return an API key.");
+            }
 
             _apiKey = body.ApiKey;
             _issuedAt = DateTimeOffset.UtcNow;
@@ -95,3 +109,6 @@ public sealed class PluggyApiKeyProvider
         }
     }
 }
+
+public sealed class PluggyCredentialsException()
+    : Exception("Check Pluggy__ClientId and Pluggy__ClientSecret in the server configuration.");

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { API_BASE_URL } from '@/lib/apiClient'
 
 /**
  * AI-CHAT-06: the live token stream for POST /api/ai/chat.
@@ -13,8 +14,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * (one confirmation card per staged write) and then ENDS — no `done` follows — so
  * the first `action` frame also settles the status; every card is accumulated.
  */
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL as string
 
 export interface StreamActionCard {
   id: string

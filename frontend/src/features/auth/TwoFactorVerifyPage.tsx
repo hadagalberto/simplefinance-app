@@ -50,6 +50,7 @@ const TwoFactorVerifyPage = () => {
     if (!verifyMutation.isError) return null
     const error = verifyMutation.error
     if (error instanceof ApiError) {
+      if (error.status === 429) return t('twofa.verify.rateLimited')
       if (error.error === 'invalid_code') return t('twofa.verify.invalidCode')
       if (error.error === 'recovery_code_already_used') return t('twofa.verify.recoveryAlreadyUsed')
     }

@@ -48,6 +48,9 @@
     "error": "Couldn't remove this connection. Please try again."
   },
   "toast": {
+    "widgetError": "Couldn't open the connection window. Please try again.",
+    "credentialsError": "Check the Pluggy credentials in the server configuration.",
+    "providerError": "Pluggy couldn't complete the request. Try again later.",
     "syncStarted": "Sync started.",
     "syncCooldown": "A sync was just triggered for this connection. Please wait a bit before retrying.",
     "syncError": "Couldn't start a sync. Please try again.",

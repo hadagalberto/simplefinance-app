@@ -1,9 +1,12 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text.Json;
 using FluentValidation;
 using Hangfire;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 using SimpleFinance.Application.Connections.ConnectToken;
 using SimpleFinance.Application.Connections.Register;
 using SimpleFinance.Application.Connections.Remove;
@@ -28,14 +31,36 @@ public static class ConnectionsEndpoints
 {
     public static void MapConnectionsEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/pluggy/connect-token", CreateConnectTokenAsync).RequireAuthorization();
+        app.MapPost("/api/pluggy/connect-token", CreateConnectTokenAsync)
+            .RequireAuthorization().AddEndpointFilter(HandlePluggyFailureAsync);
 
         var group = app.MapGroup("/api/connections").RequireAuthorization();
         group.MapGet("", ListConnectionsAsync);
-        group.MapPost("", RegisterConnectionAsync);
+        group.MapPost("", RegisterConnectionAsync).AddEndpointFilter(HandlePluggyFailureAsync);
         group.MapPatch("/{id:guid}", RenameConnectionAsync);
-        group.MapPost("/{id:guid}/reconnect-token", CreateReconnectTokenAsync);
-        group.MapDelete("/{id:guid}", RemoveConnectionAsync);
+        group.MapPost("/{id:guid}/reconnect-token", CreateReconnectTokenAsync).AddEndpointFilter(HandlePluggyFailureAsync);
+        group.MapDelete("/{id:guid}", RemoveConnectionAsync).AddEndpointFilter(HandlePluggyFailureAsync);
+    }
+
+    private static async ValueTask<object?> HandlePluggyFailureAsync(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        try
+        {
+            return await next(context);
+        }
+        catch (PluggyCredentialsException ex)
+        {
+            return Results.Json(new { error = "pluggy_credentials", message = ex.Message },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or JsonException
+            or TimeoutRejectedException or BrokenCircuitException ||
+            ex is OperationCanceledException && !context.HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return Results.Json(new { error = "pluggy_unavailable", message = "Pluggy could not complete the request. Try again later." },
+                statusCode: StatusCodes.Status502BadGateway);
+        }
     }
 
     private static async Task<IResult> CreateConnectTokenAsync(

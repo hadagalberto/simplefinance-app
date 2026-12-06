@@ -66,7 +66,7 @@ jobs:
       - name: Backend tests
         run: node scripts/test.mjs backend
       - name: JavaScript and TypeScript tests
-        run: node --test --test-concurrency=1 'scripts/*.test.mjs'
+        run: node --test --test-concurrency=1 "scripts/*.test.mjs"
       - name: Install Chromium and system libraries
         if: runner.os == 'Linux'
         run: node frontend/node_modules/@playwright/test/cli.js install --with-deps --only-shell chromium

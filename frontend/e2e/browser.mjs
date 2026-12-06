@@ -47,7 +47,7 @@ export async function runBrowser(database, args) {
     vite = await createServer({
       root: frontend,
       envFile: false,
-      define: { 'import.meta.env.VITE_API_BASE_URL': '""' },
+      define: { 'import.meta.env.VITE_API_BASE_URL': 'undefined' },
       server: { host: '127.0.0.1', port: 0, watch: null, proxy: { '/api': target, '/health': target } },
       plugins: [{
         name: 'simplefinance-test-fixture',

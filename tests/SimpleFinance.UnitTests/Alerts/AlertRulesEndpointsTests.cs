@@ -88,6 +88,37 @@ public class AlertRulesEndpointsTests
     }
 
     [Fact]
+    public async Task PutAlertRule_UndefinedNumericValuesDoNotOverwriteAnExistingRule()
+    {
+        using var factory = new AlertRulesApiFactory();
+        using var client = factory.CreateClient();
+        var (token, userId) = await SetupAndLoginAsync(client);
+        var rule = await SeedAlertRuleAsync(factory, userId, AlertRuleType.LargeTransaction, threshold: 80m);
+
+        foreach (var (type, channel, field) in new[] { ("999", "Email", "type"), ("LargeTransaction", "999", "channel") })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/alert-rules/{rule.Id}")
+            {
+                Content = JsonContent(new { type, channel, threshold = 90m, isActive = true }),
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            };
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.NotEmpty(body.GetProperty("errors").GetProperty(field).EnumerateArray());
+        }
+
+        // An unrecognized value cannot be evaluated or dispatched. Both rejected edits must
+        // leave the existing rule intact so that it can continue to fire.
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SimpleFinanceDbContext>();
+        var persisted = await db.AlertRules.SingleAsync();
+        Assert.Equal(AlertRuleType.LargeTransaction, persisted.Type);
+        Assert.Equal(NotificationChannelType.Telegram, persisted.Channel);
+        Assert.Equal(80m, persisted.Threshold);
+    }
+
+    [Fact]
     public async Task PostAlertRule_CategoryBelongsToAnotherUser_Returns400()
     {
         using var factory = new AlertRulesApiFactory();

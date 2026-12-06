@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using SimpleFinance.Domain.Entities;
+using SimpleFinance.Domain.Enums;
 using SimpleFinance.Infrastructure.Persistence;
 
 namespace SimpleFinance.UnitTests.Reports;
@@ -35,6 +37,73 @@ public class ReportsEndpointsTests
         var response = await client.GetAsync(path);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task DashboardAndReports_IncludeTheWholeFinalDateButRespectAnExplicitOffsetTimestamp()
+    {
+        using var factory = new ReportsApiFactory();
+        using var client = factory.CreateClient();
+        using var setup = await client.PostAsJsonAsync("/api/auth/setup",
+            new { name = "Owner", email = SetupEmail, password = SetupPassword });
+        Assert.Equal(HttpStatusCode.Created, setup.StatusCode);
+        var userId = (await setup.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("userId").GetGuid();
+        using var login = await client.PostAsJsonAsync("/api/auth/login", new { email = SetupEmail, password = SetupPassword });
+        var token = (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
+
+        await using var db = TestDatabase.CreateContext();
+        var midnight = new DateTime(2026, 7, 2, 0, 0, 0, DateTimeKind.Utc);
+        var account = new Account
+        {
+            Id = Guid.NewGuid(), UserId = userId, ConnectionId = Guid.NewGuid(),
+            PluggyAccountId = $"card-{userId}", Name = "Synthetic Card", Type = AccountType.Credit,
+            Subtype = AccountSubtype.CreditCard, CurrencyCode = "BRL", CreatedAt = midnight, UpdatedAt = midnight,
+        };
+        db.Accounts.Add(account);
+        foreach (var (date, amount) in new[]
+        {
+            (midnight.AddMicroseconds(-1), 1000m),
+            (midnight.AddDays(1).AddMicroseconds(-1), 37m),
+            (midnight.AddDays(1), 100m),
+        })
+        {
+            db.Transactions.Add(new Transaction
+            {
+                Id = Guid.NewGuid(), UserId = userId, AccountId = account.Id,
+                PluggyTransactionId = $"transaction-{Guid.NewGuid()}", Date = date, Amount = amount,
+                Description = "Synthetic expense", Type = TransactionType.Debit, Status = TransactionStatus.Posted,
+                CurrencyCode = "BRL", CreatedAt = midnight, UpdatedAt = midnight,
+            });
+        }
+        await db.SaveChangesAsync();
+
+        // July 1 at 21:00 with offset -03:00 is July 2 midnight UTC. Only the 37 expense is
+        // on July 2 UTC. Ending at 20:59:59.999998 -03:00 cuts the range one microsecond sooner.
+        foreach (var (path, property, rows) in new[]
+        {
+            ("/api/dashboard/summary", "periodExpense", false),
+            ("/api/dashboard/spending-by-category", "totalAmount", false),
+            ("/api/reports/spending-by-category", "amount", true),
+            ("/api/reports/income-expense", "expense", true),
+            ("/api/reports/cash-flow-by-account", "outflow", true),
+            ("/api/reports/card-statements", "statementTotal", true),
+        })
+        {
+            const string start = "2026-07-01T21:00:00-03:00";
+            using var inclusiveRequest = AuthedGet($"{path}?dateFrom={start}&dateTo=2026-07-02", token);
+            using var inclusiveResponse = await client.SendAsync(inclusiveRequest);
+            Assert.Equal(HttpStatusCode.OK, inclusiveResponse.StatusCode);
+            var inclusive = await inclusiveResponse.Content.ReadFromJsonAsync<JsonElement>();
+            var included = rows ? Assert.Single(inclusive.EnumerateArray()) : inclusive;
+            Assert.Equal(37m, included.GetProperty(property).GetDecimal());
+
+            using var earlierRequest = AuthedGet($"{path}?dateFrom={start}&dateTo=2026-07-02T20:59:59.999998-03:00", token);
+            using var earlierResponse = await client.SendAsync(earlierRequest);
+            Assert.Equal(HttpStatusCode.OK, earlierResponse.StatusCode);
+            var earlier = await earlierResponse.Content.ReadFromJsonAsync<JsonElement>();
+            if (rows) Assert.Empty(earlier.EnumerateArray());
+            else Assert.Equal(0m, earlier.GetProperty(property).GetDecimal());
+        }
     }
 
     [Fact]

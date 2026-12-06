@@ -46,8 +46,13 @@ public sealed record UpcomingDueDatesResult(IReadOnlyList<UpcomingDueDateItemRes
 /// dateFrom/dateTo/rangeStart/rangeEnd are always inclusive on both ends, matching
 /// DashboardQueries.cs's and 03-03-SUMMARY.md's established convention.
 /// </summary>
-public sealed class DashboardService(SimpleFinanceDbContext db, DashboardQueries dashboardQueries)
+public sealed class DashboardService(SimpleFinanceDbContext db, DashboardQueries dashboardQueries, TimeProvider clock)
 {
+    public DashboardService(SimpleFinanceDbContext db, DashboardQueries dashboardQueries)
+        : this(db, dashboardQueries, TimeProvider.System)
+    {
+    }
+
     /// <summary>DASH-01: a thin pass-through to DashboardQueries.GetTotalsAsync, adding PeriodNet
     /// (the only field DashboardQueries itself doesn't compute).</summary>
     public async Task<DashboardSummaryResult> GetSummaryAsync(
@@ -109,7 +114,7 @@ public sealed class DashboardService(SimpleFinanceDbContext db, DashboardQueries
     /// chronological order -- the frontend chart must never receive a sparse/reordered series.</summary>
     public async Task<IncomeExpenseResult> GetIncomeExpenseAsync(Guid userId, int monthsBack, CancellationToken ct)
     {
-        var now = DateTime.UtcNow;
+        var now = clock.GetUtcNow().UtcDateTime;
         var (currentMonthStart, rangeEnd) = UtcCalendar.MonthBounds(now.Year, now.Month);
         var rangeStartMonth = currentMonthStart.AddMonths(-(monthsBack - 1));
 
@@ -135,7 +140,7 @@ public sealed class DashboardService(SimpleFinanceDbContext db, DashboardQueries
     /// before Phase 6's INV-04 job ever runs.</summary>
     public async Task<NetWorthEvolutionResult> GetNetWorthEvolutionAsync(Guid userId, int monthsBack, CancellationToken ct)
     {
-        var rangeStart = DateTime.UtcNow.AddMonths(-monthsBack);
+        var rangeStart = clock.GetUtcNow().UtcDateTime.AddMonths(-monthsBack);
         var rows = await dashboardQueries.GetNetWorthEvolutionAsync(userId, rangeStart, ct);
         var points = rows.Select(r => new NetWorthPointResult(r.Date, r.NetWorth)).ToList();
         return new NetWorthEvolutionResult(points);
@@ -149,7 +154,7 @@ public sealed class DashboardService(SimpleFinanceDbContext db, DashboardQueries
     /// IsAtRisk || IsProjectedToExceed is true.</summary>
     public async Task<AtRiskBudgetsResult> GetAtRiskBudgetsAsync(Guid userId, CancellationToken ct)
     {
-        var now = DateTime.UtcNow;
+        var now = clock.GetUtcNow().UtcDateTime;
         var year = now.Year;
         var month = now.Month;
 
@@ -206,7 +211,7 @@ public sealed class DashboardService(SimpleFinanceDbContext db, DashboardQueries
     /// ordered ascending by BalanceDueDate.</summary>
     public async Task<UpcomingDueDatesResult> GetUpcomingDueDatesAsync(Guid userId, CancellationToken ct)
     {
-        var today = DateTime.UtcNow.Date;
+        var today = clock.GetUtcNow().UtcDateTime.Date;
         var windowEnd = today.AddDays(7);
 
         var rows = await db.CreditCardDetails

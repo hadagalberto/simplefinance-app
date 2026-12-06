@@ -1,9 +1,11 @@
 import { fileURLToPath } from 'node:url'
-import { startDatabase } from '../frontend/e2e/database.mjs'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { run } from './test-process.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const testAssembly = 'tests/SimpleFinance.UnitTests/bin/Release/net10.0/SimpleFinance.UnitTests.dll'
+const apiAssembly = 'src/SimpleFinance.Api/bin/Release/net10.0/SimpleFinance.Api.dll'
 
 async function runBackend(env, args) {
   const groups = [
@@ -37,22 +39,44 @@ async function runBackend(env, args) {
   if (failures) throw new Error(`${failures} backend test runs failed`)
 }
 
-const [suite, ...args] = process.argv.slice(2)
-if (suite !== 'backend' && suite !== 'browser') throw new Error('Usage: node scripts/test.mjs <backend|browser> [runner flags]')
-
-const database = await startDatabase()
-try {
-  const appSetting = /^(?:(?:ASPNETCORE_|DOTNET_)?(?:ConnectionStrings|Pluggy|Ai|Notifications|Jwt|Totp|Cors)(?:__|:)|(?:CUSTOM|SQLAZURE|SQL|MYSQL)CONNSTR_)/i
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !appSetting.test(key)))
-  env.SIMPLEFINANCE_TEST_DB_PORT = String(database.port)
-  env.DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-  env.DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
-  await run('dotnet', [testAssembly], { cwd: root, env, timeout: 75_000 })
-  if (suite === 'backend') await runBackend(env, args)
-  else {
-    const { runBrowser } = await import('../frontend/e2e/browser.mjs')
-    await runBrowser(database, args)
+async function main([suite, ...args]) {
+  if (suite !== 'backend' && suite !== 'browser') {
+    console.error('Usage: node scripts/test.mjs <backend|browser> [runner flags]')
+    return 2
   }
-} finally {
-  await database.close()
+  const assemblies = suite === 'browser' ? [testAssembly, apiAssembly] : [testAssembly]
+  if (assemblies.some((file) => !existsSync(resolve(root, file)))) {
+    throw new Error('Release build missing. Run dotnet build SimpleFinance.sln --configuration Release.')
+  }
+
+  const { startDatabase } = await import('../frontend/e2e/database.mjs').catch((error) => {
+    if (error.code === 'ERR_MODULE_NOT_FOUND') {
+      throw new Error('Test dependencies are missing. Run npm --prefix frontend ci.')
+    }
+    throw error
+  })
+  const database = await startDatabase()
+  try {
+    const appSetting = /^(?:(?:ASPNETCORE_|DOTNET_)?(?:ConnectionStrings|Pluggy|Ai|Notifications|Jwt|Totp|Cors)(?:__|:)|(?:CUSTOM|SQLAZURE|SQL|MYSQL)CONNSTR_)/i
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !appSetting.test(key)))
+    env.SIMPLEFINANCE_TEST_DB_PORT = String(database.port)
+    env.DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+    env.DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+    await run('dotnet', [testAssembly], { cwd: root, env, timeout: 75_000 })
+    if (suite === 'backend') await runBackend(env, args)
+    else {
+      const { runBrowser } = await import('../frontend/e2e/browser.mjs')
+      await runBrowser(database, args)
+    }
+  } finally {
+    await database.close()
+  }
+  return 0
+}
+
+try {
+  process.exitCode = await main(process.argv.slice(2))
+} catch (error) {
+  console.error(`test: ${error.message}`)
+  process.exitCode = 1
 }

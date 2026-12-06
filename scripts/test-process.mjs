@@ -22,7 +22,11 @@ export function start(command, args, { cwd, env, timeout, onOutput = () => {} })
       }
     }
   }
-  const timer = setTimeout(stop, timeout)
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    stop()
+  }, timeout)
   let output = ''
   const capture = (chunk) => {
     output = (output + chunk).slice(-outputLimit)
@@ -31,10 +35,13 @@ export function start(command, args, { cwd, env, timeout, onOutput = () => {} })
   child.stdout.setEncoding('utf8').on('data', capture)
   child.stderr.setEncoding('utf8').on('data', capture)
   const exit = new Promise((resolve, reject) => {
-    child.once('error', reject)
+    child.once('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
     child.once('close', (code, signal) => {
       clearTimeout(timer)
-      resolve({ code, signal })
+      resolve({ code, signal, timedOut })
     })
   })
   return { stop, exit, output: () => output }
@@ -42,8 +49,9 @@ export function start(command, args, { cwd, env, timeout, onOutput = () => {} })
 
 export async function run(command, args, options) {
   const processInfo = start(command, args, options)
-  const { code, signal } = await processInfo.exit
+  const { code, signal, timedOut } = await processInfo.exit
   process.stdout.write(processInfo.output())
+  if (timedOut) throw new Error(`${command} timed out after ${options.timeout} ms`)
   if (code !== 0) throw new Error(`${command} exited with ${signal ?? code}`)
 }
 

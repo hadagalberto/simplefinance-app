@@ -40,11 +40,11 @@ public class PluggyApiKeyProviderTests
         Content = JsonContent.Create(new PluggyAuthResponse(apiKey)),
     };
 
-    private static PluggyApiKeyProvider CreateSut(CountingHandler handler)
+    private static PluggyApiKeyProvider CreateSut(CountingHandler handler, string clientSecret = "client-secret")
     {
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://api-sandbox.pluggy.ai") };
         var factory = new FakeHttpClientFactory(httpClient);
-        var options = Options.Create(new PluggyOptions { ClientId = "client-id", ClientSecret = "client-secret" });
+        var options = Options.Create(new PluggyOptions { ClientId = "client-id", ClientSecret = clientSecret });
         return new PluggyApiKeyProvider(factory, options);
     }
 
@@ -57,6 +57,41 @@ public class PluggyApiKeyProviderTests
         var expiresAtField = typeof(PluggyApiKeyProvider).GetField("_expiresAt", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("Expected private field _expiresAt on PluggyApiKeyProvider.");
         expiresAtField.SetValue(provider, issuedAt.AddHours(2));
+    }
+
+    [Fact]
+    public async Task GetApiKeyAsync_MissingSecretNeverSendsAnAuthRequest()
+    {
+        var handler = new CountingHandler((_, _) => Task.FromResult(AuthOkResponse("synthetic-key")));
+        var sut = CreateSut(handler, clientSecret: "");
+
+        await Assert.ThrowsAsync<PluggyCredentialsException>(() => sut.GetApiKeyAsync(CancellationToken.None));
+        Assert.Equal(0, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task GetApiKeyAsync_RejectsAnAuthResponseWithoutAnApiKeyAndDoesNotCacheIt()
+    {
+        var handler = new CountingHandler((_, requestNumber) =>
+            Task.FromResult(AuthOkResponse(requestNumber == 1 ? "" : "synthetic-key")));
+        var sut = CreateSut(handler);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => sut.GetApiKeyAsync(CancellationToken.None));
+        // A blank response cannot authorize the next request, so a valid replacement must be fetched.
+        Assert.Equal("synthetic-key", await sut.GetApiKeyAsync(CancellationToken.None));
+        Assert.Equal(2, handler.CallCount);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task GetApiKeyAsync_ProviderRejectionIdentifiesACredentialError(HttpStatusCode status)
+    {
+        var handler = new CountingHandler((_, _) => Task.FromResult(new HttpResponseMessage(status)));
+        var sut = CreateSut(handler);
+
+        await Assert.ThrowsAsync<PluggyCredentialsException>(() => sut.GetApiKeyAsync(CancellationToken.None));
+        Assert.Equal(1, handler.CallCount);
     }
 
     [Fact]

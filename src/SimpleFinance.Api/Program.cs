@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 using Serilog;
 using SimpleFinance.Api.Endpoints;
 using SimpleFinance.Api.Middleware;
@@ -39,6 +40,12 @@ Log.Logger = new LoggerConfiguration()
 try
 {
     var builder = WebApplication.CreateBuilder(args);
+    if (!builder.Environment.IsEnvironment("Testing") &&
+        GetStartupConfigurationError(builder.Configuration) is { } configurationError)
+    {
+        Log.Fatal("Startup configuration error. {ConfigurationError}", configurationError);
+        return 1;
+    }
 
     // Serialize enums as their string names in every Minimal-API JSON response (and accept them on
     // input). The React frontend types all enums as string unions (e.g. BudgetState = 'Ok' | 'Attention'
@@ -616,14 +623,56 @@ try
     app.MapBackupEndpoints();
 
     app.Run();
+    return 0;
+}
+catch (NpgsqlException ex)
+{
+    Log.Fatal("Could not initialize PostgreSQL. Check ConnectionStrings__Default and database availability and permissions. ({ErrorType})",
+        ex.GetType().Name);
+    return 1;
 }
 catch (Exception ex) when (ex is not HostAbortedException)
 {
     Log.Fatal(ex, "SimpleFinance.Api terminated unexpectedly");
+    return 1;
 }
 finally
 {
     Log.CloseAndFlush();
+}
+
+static string? GetStartupConfigurationError(IConfiguration configuration)
+{
+    var connectionString = configuration.GetConnectionString("Default");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        return "Set ConnectionStrings__Default to the PostgreSQL connection string.";
+    }
+
+    try
+    {
+        _ = new NpgsqlConnectionStringBuilder(connectionString);
+    }
+    catch (ArgumentException)
+    {
+        return "ConnectionStrings__Default is not a valid PostgreSQL connection string.";
+    }
+
+    // RFC 7518 §3.2 requires an HS256 signing key of at least 256 bits.
+    if (Encoding.UTF8.GetByteCount(configuration["Jwt:SigningKey"] ?? "") < 32)
+    {
+        return "Set Jwt__SigningKey to a secret of at least 32 UTF-8 bytes.";
+    }
+
+    Span<byte> key = stackalloc byte[32];
+    // Preserve support for each usable AES key length, including previously configured keys.
+    if (!Convert.TryFromBase64String(configuration["Totp:EncryptionKey"] ?? "", key, out var size) ||
+        size is not (16 or 24 or 32))
+    {
+        return "Set Totp__EncryptionKey to a Base64-encoded AES key (16, 24, or 32 decoded bytes).";
+    }
+
+    return null;
 }
 
 // Exposes the top-level-statement-generated Program class to

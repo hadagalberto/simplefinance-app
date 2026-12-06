@@ -1,5 +1,7 @@
 import { PluggyConnect } from 'pluggy-connect-sdk'
+import { useTranslation } from 'react-i18next'
 
+import { ApiError } from '@/lib/apiClient'
 import { useNotificationContext } from '@/shell/toast/useNotificationContext'
 
 import { useCreateConnectTokenMutation, useReconnectTokenMutation } from './api'
@@ -20,8 +22,6 @@ import { useCreateConnectTokenMutation, useReconnectTokenMutation } from './api'
  * frontend).
  */
 
-const WIDGET_ERROR_COPY = "Couldn't open the connection window. Please try again."
-
 export interface OpenConnectWidgetOptions {
   accessToken: string
   /** Our internal Connection.Id -- when set, opens the widget in update/reconnect mode. */
@@ -30,6 +30,7 @@ export interface OpenConnectWidgetOptions {
 }
 
 export function usePluggyConnect() {
+  const { t } = useTranslation('connections')
   const createConnectTokenMutation = useCreateConnectTokenMutation()
   const reconnectTokenMutation = useReconnectTokenMutation()
   const { showNotification } = useNotificationContext()
@@ -49,13 +50,19 @@ export function usePluggyConnect() {
         includeSandbox: true,
         onSuccess: (data) => onSuccess(data.item.id),
         onError: () => {
-          showNotification({ message: WIDGET_ERROR_COPY, variant: 'danger' })
+          showNotification({ message: t('toast.widgetError'), variant: 'danger' })
         },
       })
 
       await widget.init()
-    } catch {
-      showNotification({ message: WIDGET_ERROR_COPY, variant: 'danger' })
+    } catch (error) {
+      const code = error instanceof ApiError ? error.error : undefined
+      const message = code === 'pluggy_credentials'
+        ? t('toast.credentialsError')
+        : code === 'pluggy_unavailable'
+          ? t('toast.providerError')
+          : t('toast.widgetError')
+      showNotification({ message, variant: 'danger' })
     }
   }
 

@@ -208,14 +208,17 @@ public class ReportsServiceTests
         var userId = Guid.NewGuid();
         var year = 2026;
         var month = 6;
-        var monthDate = new DateTime(2026, 6, 15, 12, 0, 0, DateTimeKind.Utc);
+        var nextMonth = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
 
         await using var db = CreateDbContext();
         var account = NewAccount(userId, AccountType.Bank, balance: 1000m);
         var category = NewCategory(userId, "Groceries");
         db.Accounts.Add(account);
         db.Categories.Add(category);
-        db.Transactions.Add(NewTransaction(userId, account.Id, monthDate, amount: 150m, TransactionType.Debit, categoryId: category.Id));
+        // June includes its final PostgreSQL microsecond and ends before July midnight.
+        db.Transactions.AddRange(
+            NewTransaction(userId, account.Id, nextMonth.AddMicroseconds(-1), 150m, TransactionType.Debit, categoryId: category.Id),
+            NewTransaction(userId, account.Id, nextMonth, 300m, TransactionType.Debit, categoryId: category.Id));
         db.Budgets.AddRange(
             NewBudget(userId, category.Id, year, month, limitAmount: 200m),
             // Global cap -- must be excluded from this report.

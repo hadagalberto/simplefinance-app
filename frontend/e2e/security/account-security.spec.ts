@@ -39,6 +39,7 @@ type Provoked = { url: RegExp; status: number }
 const LOGIN_401: Provoked = { url: /\/api\/auth\/login$/, status: 401 }
 const CHANGE_PASSWORD_400: Provoked = { url: /\/api\/auth\/change-password$/, status: 400 }
 const VERIFY_401: Provoked = { url: /\/api\/auth\/2fa\/verify$/, status: 401 }
+const VERIFY_429: Provoked = { url: /\/api\/auth\/2fa\/verify$/, status: 429 }
 
 let context: BrowserContext
 let page: Page
@@ -254,12 +255,24 @@ test('sign-in now goes through /2fa/verify: wrong code refused, fresh code reach
 
   const verify = page.getByRole('button', { name: pt('auth', 'twofa.verify.submit'), exact: true })
 
-  // A wrong code is refused with the pt-BR message.
+  // The API allows adjacent RFC 6238 steps. Exclude their codes plus one extra step
+  // on each side in case the clock rolls into the next step during the interaction.
+  const now = Date.now()
+  const nearbyCodes = new Set([-2, -1, 0, 1, 2].map((steps) => totp(totpSecret, now + steps * 30_000)))
+  const wrongCode = ['000000', '000001', '000002', '000003', '000004', '000005']
+    .find((candidate) => !nearbyCodes.has(candidate))!
   await otpBoxes().first().click()
-  await page.keyboard.type('000000')
-  await expect.poll(() => boxesHold('000000')).toBe(true)
+  await page.keyboard.type(wrongCode)
+  await expect.poll(() => boxesHold(wrongCode)).toBe(true)
   await verify.click()
   await expect(page.getByText(pt('auth', 'twofa.verify.invalidCode'), { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/\/2fa\/verify$/)
+
+  // Simulate a spent attempt budget without waiting through a real rate-limit window.
+  await page.route('**/api/auth/2fa/verify', (route) =>
+    route.fulfill({ status: 429, json: { error: 'rate_limited' } }), { times: 1 })
+  await verify.click()
+  await expect(page.getByText('Muitas tentativas de verificação. Aguarde um minuto e tente com um código atual.')).toBeVisible()
   await expect(page).toHaveURL(/\/2fa\/verify$/)
 
   // A fresh code, from a later step than the activation code, signs in.
@@ -270,5 +283,5 @@ test('sign-in now goes through /2fa/verify: wrong code refused, fresh code reach
   await expect.poll(() => boxesHold(code), { message: 'fresh code fills all six boxes' }).toBe(true)
   await verify.click()
   await expectDashboard()
-  expectOnlyProvoked(testInfo, [VERIFY_401])
+  expectOnlyProvoked(testInfo, [VERIFY_401, VERIFY_429])
 })
