@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The only entry point the e2e suite uses to talk to Docker.
+// Manual helper for inspecting a throwaway Compose deployment.
 //
 // Every command addresses the throwaway compose project `sfverify`, built from
 // this working tree with the repo-root docker-compose.yml. The project name is
@@ -67,6 +67,7 @@ function compose(rest, { capture = false, input } = {}) {
     input,
     encoding: 'utf8',
     stdio: [input === undefined ? 'inherit' : 'pipe', capture ? 'pipe' : 'inherit', capture ? 'pipe' : 'inherit'],
+    timeout: HEALTH_LIMIT_MS,
     maxBuffer: 64 * 1024 * 1024,
   })
   if (result.error) fail(`could not run docker: ${result.error.message}`)
@@ -77,7 +78,7 @@ function realStackRunning() {
   const result = spawnSync(
     'docker',
     ['ps', '-q', '--filter', `label=com.docker.compose.project=${REAL_PROJECT}`, '--filter', 'status=running'],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000, maxBuffer: 64 * 1024 },
   )
   if (result.error || result.status !== 0) fail('could not list running containers (is Docker running?)')
   return result.stdout.trim().length > 0

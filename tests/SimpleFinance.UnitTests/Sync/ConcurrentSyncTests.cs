@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Npgsql;
+using SimpleFinance.Application.Common;
 using SimpleFinance.Domain.Entities;
 using SimpleFinance.Domain.Enums;
 using SimpleFinance.Infrastructure.Jobs;
@@ -8,82 +10,124 @@ using SimpleFinance.Infrastructure.Sync;
 
 namespace SimpleFinance.UnitTests.Sync;
 
-/// <summary>
-/// Postgres-backed integration test for SYNC-07 (per 02-04-PLAN.md Task 3) -- advisory locks
-/// require a real Postgres connection, not EF InMemory. Requires
-/// `docker compose up postgres -d` running locally first (the postgres service maps its port to
-/// 127.0.0.1:5433 -- see docker-compose.yml -- specifically so this test can reach it from the
-/// host). Connection string resolution: ConnectionStrings__Test env var, else the same default
-/// docker-compose's postgres service exposes.
-/// </summary>
 public class ConcurrentSyncTests
 {
-    private static string GetConnectionString() =>
-        Environment.GetEnvironmentVariable("ConnectionStrings__Test")
-        ?? "Host=localhost;Port=5433;Database=simplefinance;Username=simplefinance;Password=changeme";
-
-    private static SimpleFinanceDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<SimpleFinanceDbContext>()
-            .UseNpgsql(GetConnectionString(), vec => vec.UseVector())
-            .Options);
-
-    private static IConfiguration CreateConfiguration() =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Default"] = GetConnectionString() })
-            .Build();
-
     [Fact]
     public async Task SyncConnectionAsync_TwoConcurrentCallsSameConnection_SerializedNonOverlappingSyncLogWindows()
     {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = timeout.Token;
         var connectionId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var pluggyItemId = $"item-concurrent-{Guid.NewGuid():N}";
-
-        await using (var seedDb = CreateDbContext())
+        var options = new DbContextOptionsBuilder<SimpleFinanceDbContext>()
+            .UseInMemoryDatabase(connectionId.ToString())
+            .Options;
+        await using var seedDb = new SimpleFinanceDbContext(options);
+        seedDb.Connections.Add(new Connection
         {
-            seedDb.Connections.Add(new Connection
+            Id = connectionId,
+            UserId = Guid.NewGuid(),
+            PluggyItemId = "item-concurrent",
+            Status = ConnectionStatus.Updated,
+        });
+        await seedDb.SaveChangesAsync(ct);
+
+        var enteredProvider = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseProvider = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var providerCalls = 0;
+        using var lockProvider = new ObservedLock();
+        var provider = new FakeFinancialDataProvider
+        {
+            OnGetAccounts = token =>
             {
-                Id = connectionId,
-                UserId = userId,
-                PluggyItemId = pluggyItemId,
-                Status = ConnectionStatus.Updated,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-            });
-            await seedDb.SaveChangesAsync();
-        }
+                Interlocked.Increment(ref providerCalls);
+                enteredProvider.TrySetResult();
+                return releaseProvider.Task.WaitAsync(token);
+            },
+        };
 
         async Task RunSyncAsync()
         {
-            await using var db = CreateDbContext();
-            var provider = new FakeFinancialDataProvider
-            {
-                Accounts = [],
-                // Widens the race window (per 02-04-PLAN.md Task 3's explicit instruction) so
-                // serialization is actually exercised rather than accidentally passing on timing
-                // luck.
-                OnGetAccounts = ct => Task.Delay(200, ct),
-            };
-            var lockProvider = new PostgresAdvisoryLockProvider(CreateConfiguration());
-            var sut = new SyncConnectionUseCase(provider, db, lockProvider, new FakeCategorizationService(), new FakeTransferDetectionService(), new NoOpBackgroundJobClient());
-            await sut.SyncConnectionAsync(connectionId, SyncTrigger.Manual, CancellationToken.None);
+            await using var db = new SimpleFinanceDbContext(options);
+            var sut = new SyncConnectionUseCase(provider, db, lockProvider, new FakeCategorizationService(),
+                new FakeTransferDetectionService(), new NoOpBackgroundJobClient());
+            await sut.SyncConnectionAsync(connectionId, SyncTrigger.Manual, ct);
         }
 
-        var task1 = Task.Run(RunSyncAsync);
-        var task2 = Task.Run(RunSyncAsync);
-        await Task.WhenAll(task1, task2);
+        var first = RunSyncAsync();
+        Task second = Task.CompletedTask;
+        try
+        {
+            await enteredProvider.Task.WaitAsync(ct);
+            second = RunSyncAsync();
+            await lockProvider.SecondAttempt.Task.WaitAsync(ct);
 
-        await using var assertDb = CreateDbContext();
-        var logs = await assertDb.SyncLogs
-            .Where(l => l.ConnectionId == connectionId)
-            .OrderBy(l => l.StartedAt)
-            .ToListAsync();
+            // The PRD's same-connection sync rule allows only the first run to reach the provider.
+            Assert.Equal(1, Volatile.Read(ref providerCalls));
+        }
+        finally
+        {
+            releaseProvider.SetResult();
+            await Task.WhenAll(first, second);
+        }
 
+        var logs = await seedDb.SyncLogs.AsNoTracking().OrderBy(log => log.StartedAt).ToListAsync(ct);
+        Assert.Equal(2, providerCalls);
         Assert.Equal(2, logs.Count);
-        Assert.NotNull(logs[0].FinishedAt);
-        Assert.True(
-            logs[1].StartedAt >= logs[0].FinishedAt!.Value,
-            $"Expected serialized (non-overlapping) SyncLog windows; " +
-            $"first=[{logs[0].StartedAt:O}, {logs[0].FinishedAt:O}], second started={logs[1].StartedAt:O}");
+        Assert.All(logs, log =>
+        {
+            Assert.NotNull(log.FinishedAt);
+            Assert.Equal(SyncStatus.Success, log.Status);
+        });
+        Assert.True(logs[1].StartedAt >= logs[0].FinishedAt);
+    }
+
+    [Fact]
+    public async Task PostgresAdvisoryLock_AcquireAndDispose_ChangesGrantedLockCount()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = timeout.Token;
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Default"] = TestDatabase.ConnectionString,
+        }).Build();
+        var provider = new PostgresAdvisoryLockProvider(configuration);
+        await using var observer = new NpgsqlConnection(TestDatabase.ConnectionString);
+        await observer.OpenAsync(ct);
+        // PostgreSQL documents session advisory locks in pg_locks and explicit unlock on release.
+        // https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted", observer);
+
+        Assert.Equal(0L, await count.ExecuteScalarAsync(ct));
+        await using (await provider.AcquireAsync("sync-regression-test", ct))
+        {
+            Assert.Equal(1L, await count.ExecuteScalarAsync(ct));
+        }
+        Assert.Equal(0L, await count.ExecuteScalarAsync(ct));
+    }
+
+    private sealed class ObservedLock : IDistributedLockProvider, IDisposable
+    {
+        private readonly SemaphoreSlim _lock = new(1, 1);
+        public TaskCompletionSource SecondAttempt { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<IAsyncDisposable> AcquireAsync(string key, CancellationToken ct)
+        {
+            var acquisition = _lock.WaitAsync(ct);
+            if (!acquisition.IsCompleted)
+                SecondAttempt.TrySetResult();
+            await acquisition;
+            return new ReleaseHandle(_lock);
+        }
+
+        public void Dispose() => _lock.Dispose();
+
+        private sealed class ReleaseHandle(SemaphoreSlim owner) : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync()
+            {
+                owner.Release();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 }

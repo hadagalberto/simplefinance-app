@@ -20,6 +20,7 @@ export function decimalSeparatorFor(locale: string | undefined): DecimalSeparato
 }
 
 const GROUPED_INTEGER = /^\d{1,3}(\d{3})*$/
+const CURRENCY_PREFIX = /^(?:R\$|US\$|\$)/i
 
 function isGrouped(parts: string[]): boolean {
   // "1.234.567" -> ["1", "234", "567"]: first group 1-3 digits, the rest exactly 3.
@@ -44,13 +45,15 @@ export function parseDecimal(raw: unknown, localeDecimal: DecimalSeparator = ','
   if (typeof raw !== 'string') return null
 
   // \s also covers the no-break spaces (U+00A0, U+202F) that Intl inserts.
-  let text = raw.replace(/\s/g, '').replace(/^R\$|^\$|^US\$/i, '')
+  let text = raw.replace(/\s/g, '')
+  const currencyBeforeSign = CURRENCY_PREFIX.test(text)
+  if (currencyBeforeSign) text = text.replace(CURRENCY_PREFIX, '')
   let sign = ''
   if (text.startsWith('-') || text.startsWith('+')) {
     sign = text[0] === '-' ? '-' : ''
     text = text.slice(1)
   }
-  text = text.replace(/^R\$|^\$|^US\$/i, '')
+  if (!currencyBeforeSign) text = text.replace(CURRENCY_PREFIX, '')
   if (text === '' || !/^[\d.,]+$/.test(text) || !/\d/.test(text)) return null
 
   const lastComma = text.lastIndexOf(',')

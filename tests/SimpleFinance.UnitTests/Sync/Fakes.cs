@@ -7,7 +7,7 @@ namespace SimpleFinance.UnitTests.Sync;
 /// <summary>
 /// Hand-built IFinancialDataProvider test double (per 02-CONTEXT.md's Claude's Discretion note —
 /// not a mocking framework) shared by SyncConnectionUseCaseTests (EF InMemory) and
-/// ConcurrentSyncTests (real Postgres, Task 3) so both exercise the identical fake-provider
+/// ConcurrentSyncTests so both exercise the identical fake-provider
 /// contract. Kept internal (not per-file private) specifically so it's reusable across those two
 /// test classes without duplicating a second copy.
 /// </summary>
@@ -22,8 +22,7 @@ internal sealed class FakeFinancialDataProvider : IFinancialDataProvider
     public ProviderItemStatus ItemStatus { get; set; } =
         new("UPDATED", "SUCCESS", null, null, null, 1, "TestConnector", "Test Bank", null);
 
-    /// <summary>Optional hook invoked at the start of every GetAccountsAsync call — Task 3's
-    /// concurrency test uses this to inject an artificial delay that widens the race window.</summary>
+    /// <summary>Optional hook invoked at the start of every GetAccountsAsync call.</summary>
     public Func<CancellationToken, Task>? OnGetAccounts { get; set; }
 
     /// <summary>When set, GetAccountsAsync throws this instead of returning — exercises the
@@ -70,9 +69,7 @@ internal sealed class FakeFinancialDataProvider : IFinancialDataProvider
         Task.CompletedTask;
 }
 
-/// <summary>No-op distributed lock for InMemory-backed tests — the real Postgres-backed
-/// PostgresAdvisoryLockProvider is exercised separately in Task 3's ConcurrentSyncTests, which
-/// requires a real Postgres connection.</summary>
+/// <summary>No-op distributed lock for tests that exercise other parts of sync.</summary>
 internal sealed class FakeDistributedLockProvider : IDistributedLockProvider
 {
     public Task<IAsyncDisposable> AcquireAsync(string key, CancellationToken ct) =>

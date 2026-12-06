@@ -101,7 +101,7 @@ function css({ light = LIGHT, dark = DARK } = {}) {
 }
 
 function run(dir, ...extra) {
-  const r = spawnSync(process.execPath, [script, '--css-dir', dir, ...extra], { encoding: 'utf8' })
+  const r = spawnSync(process.execPath, [script, '--css-dir', dir, ...extra], { encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024 })
   return { code: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
 }
 
@@ -237,7 +237,7 @@ test('--json prints ok and per-mode arrays', () => {
 
 test('CLI entry guard fires when run as a script (stdout ends with a Result line)', () => {
   const r = spawnSync(process.execPath, [script, '--css-dir', fixture({ 'a.css': css() })], {
-    encoding: 'utf8',
+    encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024,
     cwd: root,
   })
   assert.match((r.stdout ?? '').trimEnd(), /\nResult: (PASS|FAIL)$/)

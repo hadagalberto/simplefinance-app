@@ -493,7 +493,7 @@ internal sealed class ConnectionsApiFactory : WebApplicationFactory<Program>
                 ["Jwt:AccessTokenMinutes"] = "15",
                 ["Jwt:RefreshTokenDays"] = "30",
                 ["Cors:AllowedOrigin"] = "http://localhost:5173",
-                ["Totp:EncryptionKey"] = "IZS7xtbC5Uj4lmJzMPDBA7PWgzb5irgqIKSB9jnZnns=",
+                ["Totp:EncryptionKey"] = TestSecrets.TotpEncryptionKey,
                 ["Pluggy:ClientId"] = "test-client-id",
                 ["Pluggy:ClientSecret"] = "test-client-secret",
             });

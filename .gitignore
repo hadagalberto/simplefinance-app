@@ -17,3 +17,4 @@ pluggy,md
 .git-rewrite/
 .deploy-secrets.env
 .e2e-out/
+TestResults/
