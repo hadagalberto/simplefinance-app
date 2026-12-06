@@ -1,19 +1,20 @@
 import { OtpCodeInput } from '@/features/auth/OtpCodeInput'
 import Icon from '@/components/Icon'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Alert, Button, Col, Form, FormCheck, FormLabel, Row, Spinner } from 'react-bootstrap'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 
-import { useActivateTwoFactor, useEnableTwoFactor } from '@/features/auth/api'
+import { useActivateTwoFactor, useEnableTwoFactor, type EnableTwoFactorResponse } from '@/features/auth/api'
 import { twoFactorVerifySchema, type TwoFactorVerifyFormValues } from '@/features/auth/schemas'
 import { useAuth } from '@/features/auth/useAuth'
 import { ApiError } from '@/lib/apiClient'
 import { DocumentTitle } from '@/shell/DocumentTitle'
 
 type Step = 'qr' | 'verify' | 'recovery-codes'
+type Enrollment = { status: 'pending' | 'error' } | { status: 'success'; data: EnableTwoFactorResponse }
 
 /**
  * Signed-in account screen, rendered inside AuthLayout behind ProtectedRoute.
@@ -27,9 +28,11 @@ const EnableTwoFactorPage = () => {
   const { t } = useTranslation('auth')
   const navigate = useNavigate()
   const { accessToken } = useAuth()
-  const enableMutation = useEnableTwoFactor()
+  const { mutateAsync: startEnrollment } = useEnableTwoFactor()
   const activateMutation = useActivateTwoFactor()
+  const enrollmentStarted = useRef(false)
 
+  const [enrollment, setEnrollment] = useState<Enrollment>({ status: 'pending' })
   const [step, setStep] = useState<Step>('qr')
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null)
   const [codesSaved, setCodesSaved] = useState(false)
@@ -41,11 +44,15 @@ const EnableTwoFactorPage = () => {
   })
 
   useEffect(() => {
-    if (!accessToken) return
-    enableMutation.mutate({ accessToken })
-    // Only ever fetched once on mount — the secret/QR don't change across this page's lifetime.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessToken])
+    // Each request replaces the pending secret. Keep one request per mount under Strict Mode.
+    if (!accessToken || enrollmentStarted.current) return
+    enrollmentStarted.current = true
+    // Strict Mode can detach the mutation observer during effect replay. Use the promise result.
+    void startEnrollment({ accessToken }).then(
+      (data) => setEnrollment({ status: 'success', data }),
+      () => setEnrollment({ status: 'error' }),
+    )
+  }, [accessToken, startEnrollment])
 
   const activateErrorCopy = (() => {
     if (!activateMutation.isError) return null
@@ -104,23 +111,23 @@ const EnableTwoFactorPage = () => {
 
       {step === 'qr' && (
         <>
-          {enableMutation.isPending && (
+          {enrollment.status === 'pending' && (
             <div className="d-flex align-items-center gap-2 text-muted">
               <Spinner animation="border" size="sm" />
               {t('enable2fa.qr.generating')}
             </div>
           )}
-          {enableMutation.isError && (
+          {enrollment.status === 'error' && (
             <Alert variant="danger">{t('errors.generic')}</Alert>
           )}
-          {enableMutation.data && (
+          {enrollment.status === 'success' && (
             <>
               <p className="text-muted">
                 {t('enable2fa.qr.scanInstructions')}
               </p>
               <div className="text-center mb-3">
                 <img
-                  src={`data:image/png;base64,${enableMutation.data.qrCodePngBase64}`}
+                  src={`data:image/png;base64,${enrollment.data.qrCodePngBase64}`}
                   alt={t('enable2fa.qr.qrCodeAlt')}
                   style={{ width: '192px', height: '192px' }}
                   className="rounded border"
@@ -128,7 +135,7 @@ const EnableTwoFactorPage = () => {
               </div>
               <div className="mb-3">
                 <FormLabel htmlFor="totp-secret">{t('enable2fa.qr.manualEntryLabel')}</FormLabel>
-                <input id="totp-secret" readOnly value={enableMutation.data.secret} className="form-control" />
+                <input id="totp-secret" readOnly value={enrollment.data.secret} className="form-control" />
               </div>
               <div className="d-grid">
                 <Button variant="primary" onClick={() => setStep('verify')}>
