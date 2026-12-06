@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test'
 import { base32Decode, msUntilNextStep, totp } from '../support/totp'
 
 // ASCII "12345678901234567890" in base32.
-const RFC_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
+const RFC_SECRET = 'GEZDGNBVGY3TQOJQ'.repeat(2)
 
 test('RFC 6238 SHA1 known answers (6-digit forms)', () => {
   expect(base32Decode(RFC_SECRET).toString('ascii')).toBe('12345678901234567890')

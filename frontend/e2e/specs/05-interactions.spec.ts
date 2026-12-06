@@ -35,6 +35,13 @@ async function firstRowDescription(page: Page): Promise<string> {
 }
 
 test.describe('transactions', () => {
+  test('an inclusive one-day period shows a transaction posted after midnight', async ({ appPage: page }) => {
+    // seed.sql places one debit just before midnight on leap day and another at midnight on March 1.
+    await page.goto('/transactions?dateFrom=2024-02-29&dateTo=2024-02-29')
+    await expect(page.getByRole('cell', { name: 'E2E Leap Day', exact: true })).toBeVisible()
+    await expect(page.getByRole('cell', { name: 'E2E Next Day', exact: true })).toHaveCount(0)
+  })
+
   test('pager, search filter and detail sheet', async ({ appPage: page }) => {
     await page.goto('/transactions')
     const rows = page.locator('tbody tr')

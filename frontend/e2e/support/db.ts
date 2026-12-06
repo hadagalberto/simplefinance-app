@@ -1,20 +1,11 @@
-// Read-only helpers for specs and setup code that need to look at the
-// throwaway database. Every call goes through e2e/stack.mjs, the suite's only
-// Docker entry point.
-import { execFileSync } from 'node:child_process'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const here = path.dirname(fileURLToPath(import.meta.url))
-export const stackScript = path.resolve(here, '..', 'stack.mjs')
-export const frontendDir = path.resolve(here, '..', '..')
-
-/** Runs one query against the throwaway database and returns psql's raw `-At` output, trimmed. */
-export function stackSql(query: string): string {
-  return execFileSync(process.execPath, [stackScript, 'sql', query], { encoding: 'utf8', cwd: frontendDir }).trim()
-}
-
-/** Runs one stack.mjs command with its output shown in the test log. */
-export function stackRun(...args: string[]): void {
-  execFileSync(process.execPath, [stackScript, ...args], { stdio: 'inherit', cwd: frontendDir })
+/** Fetches fixed row counts, optionally after loading the synthetic SQL fixture. */
+export async function fixtureCounts(seed = false): Promise<{ users: number; transactions: number; snapshots: number }> {
+  const url = new URL('/__test/fixture', process.env.E2E_BASE_URL)
+  const response = await fetch(url, {
+    method: seed ? 'POST' : 'GET',
+    headers: { Authorization: `Bearer ${process.env.E2E_FIXTURE_TOKEN}` },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!response.ok) throw new Error(`Test database fixture returned HTTP ${response.status}`)
+  return response.json()
 }

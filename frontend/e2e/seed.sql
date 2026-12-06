@@ -1,6 +1,5 @@
 -- Synthetic data for the e2e suite. Runs once per run, right after first-run
--- setup created the only user, on a throwaway database that `stack.mjs reset`
--- has just recreated, so it needs no idempotence.
+-- setup created the only user, on the fresh database created by the runner.
 --
 -- Every date is relative to now(), so the dashboard has a current month and
 -- five months of history on any day. Category ids are looked up by the names
@@ -86,6 +85,17 @@ CROSS JOIN LATERAL (
   SELECT (ARRAY['Mercado', 'Restaurante e Bar', 'Combustível', 'Farmácia', 'Streaming', 'Vestuário', 'Delivery'])[1 + i % 7] AS name,
          (ARRAY['Mercado', 'Restaurante', 'Posto', 'Farmácia', 'Streaming', 'Loja', 'Delivery'])[1 + i % 7] AS label
 ) AS cat;
+
+-- Fixed timestamps for the one-day transaction filter regression.
+INSERT INTO "Transactions" ("Id", "UserId", "AccountId", "PluggyTransactionId", "Date", "Description", "Amount",
+                            "Type", "CurrencyCode", "Status", "CategorySource", "CreatedAt", "UpdatedAt")
+SELECT gen_random_uuid(), ids.user_id, ids.checking_id, txn.provider_id, txn.posted_at,
+       txn.description, -10.00, 0, 'BRL', 1, 0, now(), now()
+FROM e2e_ids ids
+CROSS JOIN (VALUES
+  ('e2e-leap-day', TIMESTAMPTZ '2024-02-29 23:59:59.999999+00', 'E2E Leap Day'),
+  ('e2e-next-day', TIMESTAMPTZ '2024-03-01 00:00:00+00', 'E2E Next Day')
+) AS txn(provider_id, posted_at, description);
 
 -- Budgets for the current month (the API reads Year/Month in UTC). Mercado is set
 -- so that this month's spend is about 90 % of the limit, which puts it at risk.

@@ -32,7 +32,13 @@ export function buildTransactionsQueryString(filters: TransactionFilters, page: 
   params.set('page', String(page))
 
   if (filters.dateFrom) params.set('dateFrom', filters.dateFrom)
-  if (filters.dateTo) params.set('dateTo', filters.dateTo)
+  if (filters.dateTo) {
+    // A date input selects a whole day. The API compares against an inclusive UTC cutoff.
+    const dateTo = /^\d{4}-\d{2}-\d{2}$/.test(filters.dateTo)
+      ? `${filters.dateTo}T23:59:59.999999Z`
+      : filters.dateTo
+    params.set('dateTo', dateTo)
+  }
   if (filters.accountId) params.set('accountId', filters.accountId)
   if (filters.categoryId) params.set('categoryId', filters.categoryId)
   if (filters.type) params.set('type', filters.type)

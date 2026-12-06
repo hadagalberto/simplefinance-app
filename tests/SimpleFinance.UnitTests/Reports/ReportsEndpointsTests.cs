@@ -12,12 +12,7 @@ using SimpleFinance.Infrastructure.Persistence;
 namespace SimpleFinance.UnitTests.Reports;
 
 /// <summary>
-/// RPT-01: GET /api/reports/* HTTP-layer tests -- auth/response-shape/validation concerns.
-/// Mirrors NetWorthEndpointsTests.cs's pattern: ReportsService always reaches
-/// DashboardQueries/ReportQueries (Dapper, real-Postgres-only) even on empty-state 200 paths, so
-/// this factory points ConnectionStrings:Default at the same real local Postgres
-/// (127.0.0.1:5433) used by ReportQueriesTests.cs/ReportsServiceTests.cs. Requires
-/// `docker compose up postgres -d` running locally first.
+/// Exercises the production PostgreSQL queries against the isolated in-memory database.
 /// </summary>
 public class ReportsEndpointsTests
 {
@@ -198,18 +193,11 @@ public class ReportsEndpointsTests
 }
 
 /// <summary>
-/// Boots the real SimpleFinance.Api host against an isolated EF Core InMemory database for
-/// auth/user data (mirrors NetWorthApiFactory's pattern), but also sets ConnectionStrings:Default
-/// to a real local Postgres so Reporting's IDbConnectionFactory (real-Postgres-only) can serve
-/// DashboardQueries/ReportQueries for the 200-path tests above.
+/// Exercises the production PostgreSQL queries against the isolated in-memory database.
 /// </summary>
 internal sealed class ReportsApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _databaseName = Guid.NewGuid().ToString("N");
-
-    private static string GetReportingConnectionString() =>
-        Environment.GetEnvironmentVariable("ConnectionStrings__Test")
-        ?? "Host=localhost;Port=5433;Database=simplefinance;Username=simplefinance;Password=changeme";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -223,8 +211,8 @@ internal sealed class ReportsApiFactory : WebApplicationFactory<Program>
                 ["Jwt:AccessTokenMinutes"] = "15",
                 ["Jwt:RefreshTokenDays"] = "30",
                 ["Cors:AllowedOrigin"] = "http://localhost:5173",
-                ["Totp:EncryptionKey"] = "IZS7xtbC5Uj4lmJzMPDBA7PWgzb5irgqIKSB9jnZnns=",
-                ["ConnectionStrings:Default"] = GetReportingConnectionString(),
+                ["Totp:EncryptionKey"] = TestSecrets.TotpEncryptionKey,
+                ["ConnectionStrings:Default"] = TestDatabase.ConnectionString,
             });
         });
 

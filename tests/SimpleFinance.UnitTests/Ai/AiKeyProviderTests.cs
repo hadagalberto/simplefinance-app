@@ -18,11 +18,8 @@ namespace SimpleFinance.UnitTests.Ai;
 /// </summary>
 public class AiKeyProviderTests
 {
-    // A valid Base64 32-byte AES-256 key (same shape the tests/host use for Totp:EncryptionKey).
-    private const string EncryptionKey = "IZS7xtbC5Uj4lmJzMPDBA7PWgzb5irgqIKSB9jnZnns=";
-
     private static ITotpSecretProtector Protector() =>
-        new AesTotpSecretProtector(Options.Create(new TotpOptions { EncryptionKey = EncryptionKey }));
+        new AesTotpSecretProtector(Options.Create(new TotpOptions { EncryptionKey = TestSecrets.TotpEncryptionKey }));
 
     private static IOptions<AiOptions> AiOpts(string deepSeekEnv = "", string openAiEnv = "") =>
         Options.Create(new AiOptions { DeepSeekApiKey = deepSeekEnv, OpenAiApiKey = openAiEnv });

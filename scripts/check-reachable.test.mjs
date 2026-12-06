@@ -30,7 +30,7 @@ function fixture(name, files) {
 
 function run(srcDir, ...extra) {
   return spawnSync(process.execPath, [scriptPath, '--src-dir', srcDir, ...extra], {
-    encoding: 'utf8',
+    encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024,
   })
 }
 

@@ -12,28 +12,12 @@ using SimpleFinance.UnitTests.Ai.Fakes;
 namespace SimpleFinance.UnitTests.Ai;
 
 /// <summary>
-/// Postgres-backed integration tests for <see cref="AiEmbeddingJob"/> (16-02, AI-CAT-01). The job
-/// writes a real pgvector <c>vector(1536)</c> column, which only the Npgsql provider (with
-/// <c>UseVector()</c>) can map — EF Core's InMemory provider has no mapping for the
-/// <c>Pgvector.Vector</c> CLR type, so these tests run against the docker-compose Postgres at
-/// 127.0.0.1:5433 (same connection-string-resolution pattern as NetWorthSnapshotJobTests). Requires
-/// <c>docker compose up postgres -d</c> (the pgvector/pgvector:pg17 image) running locally.
-///
-/// Every test scopes its rows to a fresh Guid user, so tests share the database without interfering.
-/// The only users the job ever processes are those with AI + categorization enabled; no other test
-/// seeds such a UserSettings row, so cross-test contamination of a specific user's embeddings is not
-/// possible — assertions are always scoped to the test's own UserId.
+/// Exercises the production PostgreSQL queries against the isolated in-memory database.
 /// </summary>
 public class AiEmbeddingJobTests
 {
-    private static string GetConnectionString() =>
-        Environment.GetEnvironmentVariable("ConnectionStrings__Test")
-        ?? "Host=localhost;Port=5433;Database=simplefinance;Username=simplefinance;Password=changeme";
-
     private static SimpleFinanceDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<SimpleFinanceDbContext>()
-            .UseNpgsql(GetConnectionString(), vec => vec.UseVector())
-            .Options);
+        TestDatabase.CreateContext();
 
     private static IOptions<AiOptions> Options() => Microsoft.Extensions.Options.Options.Create(new AiOptions
     {

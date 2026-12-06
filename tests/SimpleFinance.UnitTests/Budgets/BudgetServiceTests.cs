@@ -10,34 +10,19 @@ using SimpleFinance.Infrastructure.Reporting;
 namespace SimpleFinance.UnitTests.Budgets;
 
 /// <summary>
-/// Postgres-backed integration tests for BudgetService (05-05 Task 1) -- BudgetService reads
-/// spend via DashboardQueries' Dapper-backed GetCategorySpendAsync, which requires a REAL
-/// Postgres connection (EF Core's InMemory provider has no ADO.NET connection behind it for
-/// Dapper to use). Same connection-string-resolution pattern as ConcurrentSyncTests.cs/
-/// DashboardQueriesTests.cs: ConnectionStrings__Test env var, else the docker-compose default at
-/// 127.0.0.1:5433. Requires `docker compose up postgres -d` running locally first.
-///
-/// Every test scopes its rows to a fresh Guid UserId, so tests can run against the same shared
-/// database without interfering with each other or requiring cleanup (matches
-/// ConcurrentSyncTests.cs/DashboardQueriesTests.cs precedent).
+/// Exercises the production PostgreSQL queries against the isolated in-memory database.
 /// </summary>
 public class BudgetServiceTests
 {
-    private static string GetConnectionString() =>
-        Environment.GetEnvironmentVariable("ConnectionStrings__Test")
-        ?? "Host=localhost;Port=5433;Database=simplefinance;Username=simplefinance;Password=changeme";
-
     private static SimpleFinanceDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<SimpleFinanceDbContext>()
-            .UseNpgsql(GetConnectionString(), vec => vec.UseVector())
-            .Options);
+        TestDatabase.CreateContext();
 
     private static DashboardQueries CreateDashboardQueries()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Default"] = GetConnectionString(),
+                ["ConnectionStrings:Default"] = TestDatabase.ConnectionString,
             })
             .Build();
 

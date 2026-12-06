@@ -44,6 +44,16 @@ test('currency prefix, spaces and sign', () => {
   assert.equal(parseDecimal('-R$ 10'), -10)
 })
 
+test('allows one currency prefix on either side of a leading sign', () => {
+  // Both valid forms name a single currency and represent negative twelve and a half.
+  assert.equal(parseDecimal('R$ -12,50'), -12.5)
+  assert.equal(parseDecimal('-US$ 12.50', '.'), -12.5)
+
+  // A second currency prefix makes the denomination ambiguous, even with a sign.
+  assert.equal(parseDecimal('R$US$ 12,50'), null)
+  assert.equal(parseDecimal('R$ -$ 12,50'), null)
+})
+
 test('numbers pass through; junk and empty are null', () => {
   assert.equal(parseDecimal(42.5), 42.5)
   assert.equal(parseDecimal(Number.NaN), null)

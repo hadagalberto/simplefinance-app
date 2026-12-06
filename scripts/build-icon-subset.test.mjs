@@ -75,7 +75,7 @@ function workspace(files, { withSource = true } = {}) {
     out,
     run: (...extra) =>
       spawnSync(process.execPath, [SCRIPT, '--source', join(pkg, 'icons.json'), '--src-dir', src, '--out', out, ...extra], {
-        encoding: 'utf8',
+        encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024,
       }),
     read: () => JSON.parse(readFileSync(out, 'utf8')),
     cleanup: () => rmSync(root, { recursive: true, force: true }),

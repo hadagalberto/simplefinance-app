@@ -6,10 +6,9 @@
 // workers. It is never written to disk and never logged.
 import { randomBytes } from 'node:crypto'
 
-import { stackSql } from './support/db'
+import { fixtureCounts } from './support/db'
 
-const API_HEALTH_URL = 'http://localhost:5080/health'
-const NOT_FRESH = 'sfverify stack is not fresh - run npm --prefix frontend run e2e (it resets the throwaway stack)'
+const NOT_FRESH = 'Start a fresh test database with npm --prefix frontend run e2e'
 
 function generatePassword(): string {
   // 32 base64url chars plus one of each class, so any password policy finds what it wants.
@@ -17,23 +16,13 @@ function generatePassword(): string {
 }
 
 export default async function globalSetup() {
+  if (!process.env.E2E_BASE_URL || !process.env.E2E_FIXTURE_TOKEN) throw new Error(NOT_FRESH)
   process.env.E2E_NAME = 'E2E Tester'
   process.env.E2E_EMAIL = `e2e-${randomBytes(6).toString('hex')}@example.com`
   process.env.E2E_PASSWORD = generatePassword()
 
-  let healthy: boolean
-  try {
-    healthy = (await fetch(API_HEALTH_URL, { signal: AbortSignal.timeout(5000) })).status === 200
-  } catch {
-    healthy = false
-  }
-  if (!healthy) throw new Error(NOT_FRESH)
-
-  let users: string
-  try {
-    users = stackSql('select count(*) from "Users"')
-  } catch {
-    throw new Error(NOT_FRESH)
-  }
-  if (users !== '0') throw new Error(NOT_FRESH)
+  const healthUrl = new URL('/health', process.env.E2E_BASE_URL)
+  if (healthUrl.protocol !== 'http:' || healthUrl.hostname !== '127.0.0.1' || !healthUrl.port) throw new Error(NOT_FRESH)
+  const health = await fetch(healthUrl, { signal: AbortSignal.timeout(5000) })
+  if (!health.ok || (await fixtureCounts()).users !== 0) throw new Error(NOT_FRESH)
 }

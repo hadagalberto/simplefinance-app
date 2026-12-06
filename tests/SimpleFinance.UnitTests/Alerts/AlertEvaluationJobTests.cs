@@ -15,39 +15,19 @@ using SimpleFinance.Infrastructure.Reporting;
 namespace SimpleFinance.UnitTests.Alerts;
 
 /// <summary>
-/// Postgres-backed integration tests for AlertEvaluationJob (08-04, NOTIF-02/NOTIF-03) --
-/// AlertEvaluationJob delegates to BudgetService/GoalService, which themselves depend on
-/// DashboardQueries' Dapper queries and require a REAL Postgres connection (EF Core's InMemory
-/// provider has no ADO.NET connection behind it for Dapper to use). Same connection-string-
-/// resolution pattern as BudgetServiceTests.cs/NetWorthSnapshotJobTests.cs: ConnectionStrings__Test
-/// env var, else the docker-compose default at 127.0.0.1:5433. Requires `docker compose up
-/// postgres -d` running locally first.
-///
-/// Every test scopes its rows to fresh Guid User ids, so tests can run against the same shared
-/// database without interfering with each other or requiring cleanup (matches
-/// BudgetServiceTests.cs/NetWorthSnapshotJobTests.cs precedent). Dispatch itself is never
-/// asserted here (NotificationDispatcherTests.cs already covers DispatchAsync in isolation) --
-/// with zero Notifications__* configured, every channel's IsConfigured is false and
-/// DispatchAsync no-ops, so calling the real NotificationDispatcher here is safe and never
-/// reaches out to a real Telegram/SMTP endpoint.
+/// Exercises the production PostgreSQL queries against the isolated in-memory database.
 /// </summary>
 public class AlertEvaluationJobTests
 {
-    private static string GetConnectionString() =>
-        Environment.GetEnvironmentVariable("ConnectionStrings__Test")
-        ?? "Host=localhost;Port=5433;Database=simplefinance;Username=simplefinance;Password=changeme";
-
     private static SimpleFinanceDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<SimpleFinanceDbContext>()
-            .UseNpgsql(GetConnectionString(), vec => vec.UseVector())
-            .Options);
+        TestDatabase.CreateContext();
 
     private static DashboardQueries CreateDashboardQueries()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Default"] = GetConnectionString(),
+                ["ConnectionStrings:Default"] = TestDatabase.ConnectionString,
             })
             .Build();
 
@@ -435,7 +415,7 @@ public class AlertEvaluationJobTests
         var user2Id = Guid.NewGuid();
 
         await using var db = new ThrowOnSaveForUserDbContext(
-            new DbContextOptionsBuilder<SimpleFinanceDbContext>().UseNpgsql(GetConnectionString(), vec => vec.UseVector()).Options,
+            new DbContextOptionsBuilder<SimpleFinanceDbContext>().UseNpgsql(TestDatabase.ConnectionString, vec => vec.UseVector()).Options,
             throwForUserId: user1Id);
 
         var user1 = NewUser($"{Guid.NewGuid():N}@example.com");
@@ -586,13 +566,13 @@ public class AlertEvaluationJobTests
     public void DiContainer_ResolvesAlertEvaluationJob_WithoutThrowing()
     {
         var services = new ServiceCollection();
-        services.AddDbContext<SimpleFinanceDbContext>(o => o.UseNpgsql(GetConnectionString(), vec => vec.UseVector()));
+        services.AddDbContext<SimpleFinanceDbContext>(o => o.UseNpgsql(TestDatabase.ConnectionString, vec => vec.UseVector()));
         services.AddSingleton<IDbConnectionFactory>(_ =>
         {
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:Default"] = GetConnectionString(),
+                    ["ConnectionStrings:Default"] = TestDatabase.ConnectionString,
                 })
                 .Build();
             return new NpgsqlDbConnectionFactory(configuration);

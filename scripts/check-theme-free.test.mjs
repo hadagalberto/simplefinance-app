@@ -42,7 +42,7 @@ function run(dirs, ...extra) {
   return spawnSync(
     process.execPath,
     [scriptPath, '--themes-dir', dirs.themes, '--frontend-dir', dirs.frontend, ...extra],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024 },
   )
 }
 

@@ -33,7 +33,7 @@ public class AssistantOrchestratorTests
         new(db, Options.Create(new AiOptions()), new SimpleFinance.Infrastructure.Security.AesTotpSecretProtector(
             Options.Create(new SimpleFinance.Infrastructure.Security.TotpOptions
             {
-                EncryptionKey = "IZS7xtbC5Uj4lmJzMPDBA7PWgzb5irgqIKSB9jnZnns=",
+                EncryptionKey = TestSecrets.TotpEncryptionKey,
             })));
 
     private static AssistantOrchestrator CreateOrchestrator(

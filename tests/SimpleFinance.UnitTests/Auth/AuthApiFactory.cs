@@ -45,10 +45,8 @@ public class AuthApiFactory : WebApplicationFactory<Program>
                 ["Jwt:AccessTokenMinutes"] = "15",
                 ["Jwt:RefreshTokenDays"] = "30",
                 ["Cors:AllowedOrigin"] = "http://localhost:5173",
-                // 01-05: AesTotpSecretProtector requires a Base64-encoded 32-byte key. Fixed
-                // per-test-run value (not random) so every AuthApiFactory instance can
-                // encrypt/decrypt consistently within its own isolated InMemory database.
-                ["Totp:EncryptionKey"] = "IZS7xtbC5Uj4lmJzMPDBA7PWgzb5irgqIKSB9jnZnns=",
+                // The generated key lets each host encrypt and decrypt fixture data consistently.
+                ["Totp:EncryptionKey"] = TestSecrets.TotpEncryptionKey,
             });
         });
 

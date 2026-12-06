@@ -72,48 +72,56 @@ node scripts/build-icon-subset.mjs           # regenera o subconjunto; depois fa
 node scripts/build-icon-subset.mjs --check   # o gate: sai com 1 quando o subconjunto está desatualizado
 ```
 
-### Testes end-to-end
+## Testes automatizados
 
-Pré-requisitos: Docker e o Chromium do Playwright, instalado uma vez:
+Use o .NET SDK 10 e o Node.js 26. A suíte usa dados sintéticos e roda sem Docker,
+PostgreSQL instalado ou credenciais de serviços externos.
+
+Instale as dependências, compile e rode os testes a partir da raiz do repositório.
 
 ```bash
-npx --prefix frontend playwright install chromium
+npm --prefix frontend ci
+dotnet build SimpleFinance.sln --configuration Release
+node scripts/test.mjs backend
+node --test --test-concurrency=1 'scripts/*.test.mjs'
 ```
 
-Rodar a suíte inteira:
+O runner aplica as migrations em um PostgreSQL em memória (PGlite com pgvector).
+Os testes HTTP do xUnit usam TestServer e provedores simulados. Para rodar um
+conjunto menor, passe o filtro ao runner, por exemplo
+`node scripts/test.mjs backend --filter FullyQualifiedName~TransactionPersistenceTests`.
+Para habilitar a asserção de tempo do teste de regex, defina
+`SIMPLEFINANCE_TEST_PERFORMANCE=1`.
+
+### Testes de navegador
+
+Instale o Chromium do Playwright uma vez. No Linux, acrescente `--with-deps` para
+instalar também as bibliotecas de sistema exigidas pelo navegador.
 
 ```bash
+node frontend/node_modules/@playwright/test/cli.js install --only-shell chromium
 npm --prefix frontend run e2e
 ```
 
-- Recria o projeto compose descartável `sfverify` com `down -v`, reconstrói as imagens a partir
-  da sua working tree, cria o usuário pela tela de primeiro acesso e popula dados sintéticos. Os
-  projetos rodam em ordem: `setup`, `app` e depois `security` (troca de senha e 2FA, por último
-  porque alteram o único usuário).
-- O Chromium roda com a interface em inglês e a página em pt-BR, de propósito: os campos de valor
-  precisam aceitar `1234,56` mesmo num navegador que usa ponto decimal.
-- O `sfverify` usa as mesmas portas da stack padrão (5433, 5080, 5173), então pare a sua stack
-  antes. O script se recusa a rodar com ela no ar e nunca mexe nela nem nos dados dela.
-- As credenciais são geradas a cada execução e nunca armazenadas. Relatórios e traces vão para a
-  pasta `.e2e-out/` (no `.gitignore`) na raiz do repositório.
-- Para derrubar a stack descartável: `npm --prefix frontend run e2e:stack -- down`.
+A suíte inicia a API e o Vite em portas locais livres, cria um usuário pela tela
+de primeiro acesso e carrega o cenário sintético de `frontend/e2e/seed.sql`.
+O Chromium usa interface em inglês e o app roda em pt-BR para testar entrada de
+valores como `1234,56`. Relatórios e traces ficam em `.e2e-out/`.
 
-### Gates
-
-Rode a partir da raiz do repositório antes de um release:
+### Build e verificações do frontend
 
 ```bash
 npm --prefix frontend run build
-npm --prefix frontend run lint        # 0 erros
+npm --prefix frontend run lint
 npm --prefix frontend run typecheck
-node --test scripts/*.test.mjs
 node scripts/check-style-coverage.mjs
 node scripts/check-style-contrast.mjs
 node scripts/check-reachable.mjs
 node scripts/build-icon-subset.mjs --check
 node scripts/check-theme-free.mjs     # mantenedores, com a cópia local do kit
-npm --prefix frontend run e2e
 ```
+
+O mapa de módulos e pontos de entrada está na [documentação de arquitetura](docs/ARCHITECTURE.md).
 
 ---
 
@@ -235,15 +243,6 @@ recompile, ou via `UserSettings` onde indicado).
 | Pisos de anomalia | janela de duplicata `24h` / piso `R$20` / crítico `R$500`; aumento de assinatura `15%`/`50%`; salto de categoria `50%`/`R$200`/base `R$50`; histórico `12 meses` | `SimpleFinance.Infrastructure/Ai/Insights/AnomalyThresholds.cs` | Base contra falsos positivos na detecção de anomalias. |
 | Pisos de qualificação de insights | variação de gasto `25%`/`R$50`/base `R$50`, alerta `50%`; risco de orçamento `80%`; tendência `10%`/`3 pts`; aumento de assinatura `15%`/`50%`; novo estabelecimento `R$100`; máx. `5` por execução | `SimpleFinance.Infrastructure/Ai/Insights/InsightThresholds.cs` | Pisos anti-ruído + limite de sinais por execução. |
 | Mistura / faixa da previsão | mistura `0.5`, faixa `±1σ`, piso `10%`, histórico `3–6 meses`, base `3 meses`, top `5` fatores | `SimpleFinance.Infrastructure/Ai/Forecast/ForecastThresholds.cs` | Mistura da projeção determinística + largura da faixa de variação. |
-
-### Solução de problemas
-
-- **`ConcurrentSyncTests.SerializedNonOverlappingSyncLogWindows` falha localmente.** É um problema
-  *conhecido e antigo* do ambiente de testes, sem relação com a IA e que não bloqueia nada: o teste
-  precisa de um Postgres real com autenticação por senha (advisory locks não funcionam no EF
-  InMemory), e um Postgres local configurado com SCRAM/sem senha recusa a conexão (erro SCRAM do
-  Npgsql). Aponte `ConnectionStrings__Test` para um Postgres com autenticação por senha (veja
-  `.env.example`) para rodá-lo.
 
 ## Licença
 
