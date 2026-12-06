@@ -11,6 +11,7 @@ public class RecoveryCodeConfiguration : IEntityTypeConfiguration<RecoveryCode>
         builder.ToTable("RecoveryCodes");
 
         builder.HasKey(rc => rc.Id);
+        builder.Property(rc => rc.UsedAt).IsConcurrencyToken();
 
         // SHA-256 hex digest is always 64 chars.
         builder.Property(rc => rc.CodeHash)

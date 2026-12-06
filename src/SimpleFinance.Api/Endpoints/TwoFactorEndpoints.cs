@@ -1,6 +1,8 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Globalization;
 using System.Security.Claims;
 using System.Text;
+using System.Threading.RateLimiting;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -49,6 +51,11 @@ public static class TwoFactorEndpoints
             return Results.Unauthorized();
         }
 
+        if (user.TotpEnabled)
+        {
+            return TwoFactorAlreadyEnabled();
+        }
+
         var secret = totpService.GenerateSecret();
         var otpauthUri = totpService.BuildOtpauthUri(secret, user.Email);
         var qrCodePng = totpService.GenerateQrCodePng(otpauthUri);
@@ -58,7 +65,14 @@ public static class TwoFactorEndpoints
         // per this plan's api_contract.
         user.TotpSecret = protector.Encrypt(secret);
         user.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return TwoFactorEnrollmentChanged();
+        }
 
         return Results.Ok(new EnableTwoFactorResponse(secret, otpauthUri, Convert.ToBase64String(qrCodePng)));
     }
@@ -71,6 +85,8 @@ public static class TwoFactorEndpoints
         ITotpService totpService,
         ITotpSecretProtector protector,
         IRecoveryCodeService recoveryCodeService,
+        IRefreshTokenService refreshTokenService,
+        HttpResponse response,
         CancellationToken ct)
     {
         await validator.ValidateAndThrowAsync(command, ct);
@@ -79,6 +95,11 @@ public static class TwoFactorEndpoints
         if (user is null)
         {
             return Results.Unauthorized();
+        }
+
+        if (user.TotpEnabled)
+        {
+            return TwoFactorAlreadyEnabled();
         }
 
         if (string.IsNullOrEmpty(user.TotpSecret))
@@ -94,23 +115,34 @@ public static class TwoFactorEndpoints
 
         user.TotpEnabled = true;
         user.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
-
-        var recoveryCodes = await recoveryCodeService.GenerateAsync(user.Id, ct);
-
-        return Results.Ok(new ActivateTwoFactorResponse(recoveryCodes));
+        try
+        {
+            await using var transaction = db.Database.IsNpgsql() ? await db.Database.BeginTransactionAsync(ct) : null;
+            // GenerateAsync saves the new codes and the tracked user together. Rotate the
+            // enrollment browser onto a verified session and retire password-only refresh tokens.
+            var recoveryCodes = await recoveryCodeService.GenerateAsync(user.Id, ct);
+            await refreshTokenService.RevokeAllForUserAsync(user.Id, ct);
+            var (refreshPlaintext, refreshExpiresAt) = await refreshTokenService.IssueAsync(user.Id, ct);
+            if (transaction is not null) await transaction.CommitAsync(ct);
+            SetRefreshCookie(response, refreshPlaintext, refreshExpiresAt);
+            return Results.Ok(new ActivateTwoFactorResponse(recoveryCodes));
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return TwoFactorEnrollmentChanged();
+        }
     }
 
     private static async Task<IResult> VerifyAsync(
         VerifyTwoFactorCommand command,
         SimpleFinanceDbContext db,
         IValidator<VerifyTwoFactorCommand> validator,
-        ITotpService totpService,
         ITotpSecretProtector protector,
         IRecoveryCodeService recoveryCodeService,
         IAccessTokenService accessTokenService,
         IRefreshTokenService refreshTokenService,
         IOptions<JwtOptions> jwtOptions,
+        FixedWindowRateLimiter attemptLimiter,
         HttpResponse response,
         CancellationToken ct)
     {
@@ -122,16 +154,36 @@ public static class TwoFactorEndpoints
             return InvalidCode();
         }
 
+        // Only signed challenges spend the single account's attempt budget. A different IP
+        // address or another pending token for the account cannot reset it.
+        using var attempt = await attemptLimiter.AcquireAsync(1, ct);
+        if (!attempt.IsAcquired)
+        {
+            return Results.Json(new { error = "rate_limited" }, statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId.Value, ct);
         if (user is null || !user.TotpEnabled || string.IsNullOrEmpty(user.TotpSecret))
         {
             return InvalidCode();
         }
 
-        var secret = protector.Decrypt(user.TotpSecret);
-        var totpValid = totpService.VerifyCode(secret, command.Code);
+        // Existing ciphertext decrypts to Base32 alone. Once a login succeeds, keep the
+        // accepted time step alongside the secret inside the same authenticated ciphertext.
+        var state = protector.Decrypt(user.TotpSecret).Split(':', 2);
+        var timeStep = TotpService.MatchTimeStep(state[0], command.Code);
 
-        if (!totpValid)
+        if (timeStep is { } matchedStep)
+        {
+            if (state.Length == 2 && (!long.TryParse(state[1], NumberStyles.None, CultureInfo.InvariantCulture,
+                    out var lastAcceptedStep) || matchedStep <= lastAcceptedStep))
+            {
+                return InvalidCode();
+            }
+
+            user.TotpSecret = protector.Encrypt($"{state[0]}:{matchedStep.ToString(CultureInfo.InvariantCulture)}");
+        }
+        else
         {
             // Only fall back to recovery-code matching when the submitted code doesn't even
             // look like a 6-digit TOTP code (per this plan's api_contract) — otherwise a
@@ -152,15 +204,22 @@ public static class TwoFactorEndpoints
             }
         }
 
-        var (refreshPlaintext, refreshExpiresAt) = await refreshTokenService.IssueAsync(user.Id, ct);
-        SetRefreshCookie(response, refreshPlaintext, refreshExpiresAt);
+        user.LastLoginAt = DateTime.UtcNow;
+        user.UpdatedAt = user.LastLoginAt.Value;
+        try
+        {
+            // IssueAsync saves the tracked time step and the new session together. The
+            // concurrency predicate on TotpSecret prevents two requests from using one code.
+            var (refreshPlaintext, refreshExpiresAt) = await refreshTokenService.IssueAsync(user.Id, ct);
+            SetRefreshCookie(response, refreshPlaintext, refreshExpiresAt);
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity == user))
+        {
+            return InvalidCode();
+        }
 
         var accessToken = accessTokenService.IssueAccessToken(user);
         var accessTokenExpiresAt = accessTokenService.GetAccessTokenExpiresAt();
-
-        user.LastLoginAt = DateTime.UtcNow;
-        user.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
 
         var userDto = new LoginUserDto(user.Id, user.Name, user.Email);
         return Results.Ok(LoginResponse.Authenticated(accessToken, accessTokenExpiresAt, userDto));
@@ -230,6 +289,10 @@ public static class TwoFactorEndpoints
 
     private static IResult InvalidTotpCode() =>
         Results.Json(new { error = "invalid_totp_code" }, statusCode: StatusCodes.Status400BadRequest);
+
+    private static IResult TwoFactorAlreadyEnabled() => Results.Conflict(new { error = "two_factor_already_enabled" });
+
+    private static IResult TwoFactorEnrollmentChanged() => Results.Conflict(new { error = "two_factor_enrollment_changed" });
 
     private static IResult InvalidCode() =>
         Results.Json(new { error = "invalid_code" }, statusCode: StatusCodes.Status401Unauthorized);

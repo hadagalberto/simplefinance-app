@@ -1,10 +1,15 @@
 using System.Net;
+using System.Data.Common;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
 using SimpleFinance.Infrastructure.Persistence;
 
 namespace SimpleFinance.UnitTests.Auth;
@@ -25,6 +30,101 @@ public class AuthEndpointsTests
         string email = SetupEmail,
         string password = SetupPassword) =>
         client.PostAsJsonAsync("/api/auth/setup", new { name, email, password });
+
+    [Fact]
+    public async Task PreferencesPreflight_AllowsPutFromConfiguredOriginOnly()
+    {
+        using var factory = new AuthApiFactory();
+        using var client = factory.CreateClient();
+
+        // Fetch's CORS preflight requires the requested method for an authorized JSON PUT.
+        // https://fetch.spec.whatwg.org/#cors-preflight-fetch
+        using var allowed = new HttpRequestMessage(HttpMethod.Options, "/api/preferences");
+        allowed.Headers.Add("Origin", "http://localhost:5173");
+        allowed.Headers.Add("Access-Control-Request-Method", "PUT");
+        allowed.Headers.Add("Access-Control-Request-Headers", "authorization,content-type");
+        using var accepted = await client.SendAsync(allowed);
+        Assert.Equal("http://localhost:5173", Assert.Single(accepted.Headers.GetValues("Access-Control-Allow-Origin")));
+        Assert.Contains("PUT", string.Join(',', accepted.Headers.GetValues("Access-Control-Allow-Methods")).Split(','));
+
+        using var disallowed = new HttpRequestMessage(HttpMethod.Options, "/api/preferences");
+        disallowed.Headers.Add("Origin", "https://untrusted.example");
+        disallowed.Headers.Add("Access-Control-Request-Method", "PUT");
+        using var rejected = await client.SendAsync(disallowed);
+        Assert.False(rejected.Headers.Contains("Access-Control-Allow-Origin"));
+    }
+
+    [Fact]
+    public async Task Setup_FailedSeedRollsBackAndCompetingRetriesCreateOneOwner()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var schema = $"audit_setup_{Guid.NewGuid():N}";
+        await using var admin = new NpgsqlConnection(TestDatabase.ConnectionString);
+        await admin.OpenAsync(ct);
+        async Task ExecuteAsync(string sql)
+        {
+            await using var command = new NpgsqlCommand(sql, admin);
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        // Isolate this first-run scenario from the other tests using the migrated PGlite database.
+        await ExecuteAsync($"""
+            CREATE SCHEMA {schema};
+            CREATE TABLE {schema}."Users" (LIKE public."Users" INCLUDING ALL);
+            CREATE TABLE {schema}."Categories" (LIKE public."Categories" INCLUDING ALL);
+            CREATE TABLE {schema}."CategoryMappings" (LIKE public."CategoryMappings" INCLUDING ALL);
+            ALTER TABLE {schema}."Categories" ADD CONSTRAINT synthetic_seed_failure CHECK (false);
+            """);
+        try
+        {
+            using var authFactory = new AuthApiFactory();
+            using var factory = authFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<SimpleFinanceDbContext>>();
+                services.AddDbContext<SimpleFinanceDbContext>(options => options
+                    .UseNpgsql(TestDatabase.ConnectionString, o => o.UseVector())
+                    .AddInterceptors(new SetupSchemaInterceptor(schema)));
+            }));
+            using var client = factory.CreateClient();
+            using (var request = JsonContent.Create(new { name = SetupName, email = SetupEmail, password = SetupPassword }))
+            {
+                // With a database-level seed failure, TestServer surfaces the unhandled EF error.
+                await Assert.ThrowsAsync<DbUpdateException>(() => client.PostAsync("/api/auth/setup", request, ct));
+            }
+
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<SimpleFinanceDbContext>();
+            Assert.False(await db.Users.AnyAsync(ct));
+
+            await ExecuteAsync($"ALTER TABLE {schema}.\"Categories\" DROP CONSTRAINT synthetic_seed_failure");
+            using var first = JsonContent.Create(new { name = SetupName, email = SetupEmail, password = SetupPassword });
+            using var second = JsonContent.Create(new { name = "Another owner", email = "another@example.com", password = SetupPassword });
+            var outcomes = await Task.WhenAll(client.PostAsync("/api/auth/setup", first, ct), client.PostAsync("/api/auth/setup", second, ct));
+            using var firstResponse = outcomes[0];
+            using var secondResponse = outcomes[1];
+            // The app has one owner, even when both valid setup requests use different emails.
+            Assert.Contains(outcomes, response => response.StatusCode == HttpStatusCode.Created);
+            Assert.Contains(outcomes, response => response.StatusCode == HttpStatusCode.Conflict);
+            var owner = Assert.Single(await db.Users.ToListAsync(ct));
+            Assert.True(await db.Categories.AnyAsync(category => category.UserId == owner.Id, ct));
+        }
+        finally
+        {
+            await ExecuteAsync($"DROP SCHEMA {schema} CASCADE");
+        }
+    }
+
+    private sealed class SetupSchemaInterceptor(string schema) : DbConnectionInterceptor
+    {
+        public override async Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SET search_path TO {schema}, public";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
 
     [Fact]
     public async Task Setup_FreshDatabase_Returns201AndPersistsArgon2idHashedPassword()

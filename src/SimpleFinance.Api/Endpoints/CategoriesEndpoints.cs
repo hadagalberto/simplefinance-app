@@ -1,7 +1,9 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using SimpleFinance.Application.Categories.Create;
 using SimpleFinance.Application.Categories.ToggleHide;
 using SimpleFinance.Application.Categories.Update;
@@ -73,6 +75,7 @@ public static class CategoriesEndpoints
             return Results.Unauthorized();
         }
 
+        await using var treeWrite = await BeginTreeWriteAsync(db, ct);
         await ValidateWithUserAsync(validator, command, userId.Value, ct);
 
         var now = DateTime.UtcNow;
@@ -92,6 +95,7 @@ public static class CategoriesEndpoints
         };
         db.Categories.Add(category);
         await db.SaveChangesAsync(ct);
+        if (treeWrite is not null) await treeWrite.CommitAsync(ct);
 
         return Results.Created($"/api/categories/{category.Id}", ToResponse(category));
     }
@@ -110,6 +114,7 @@ public static class CategoriesEndpoints
             return Results.Unauthorized();
         }
 
+        await using var treeWrite = await BeginTreeWriteAsync(db, ct);
         await ValidateWithUserAsync(validator, command, userId.Value, ct);
 
         // T-03-01/T-03-09 precedent: explicit UserId scoping in addition to the soft-delete
@@ -121,6 +126,23 @@ public static class CategoriesEndpoints
             return Results.NotFound();
         }
 
+        if (command.ParentCategoryId != category.ParentCategoryId && command.ParentCategoryId is Guid parentId)
+        {
+            var parents = await db.Categories.Where(c => c.UserId == userId.Value)
+                .ToDictionaryAsync(c => c.Id, c => c.ParentCategoryId, ct);
+            var visited = new HashSet<Guid> { id };
+            Guid? ancestor = parentId;
+            while (ancestor is Guid ancestorId)
+            {
+                if (!visited.Add(ancestorId))
+                {
+                    throw new ValidationException([new ValidationFailure(nameof(command.ParentCategoryId),
+                        "The parent would create a category cycle.")]);
+                }
+                ancestor = parents.GetValueOrDefault(ancestorId);
+            }
+        }
+
         category.Name = command.Name;
         category.Type = Enum.Parse<CategoryType>(command.Type, ignoreCase: true);
         category.Icon = command.Icon;
@@ -128,6 +150,7 @@ public static class CategoriesEndpoints
         category.ParentCategoryId = command.ParentCategoryId;
         category.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
+        if (treeWrite is not null) await treeWrite.CommitAsync(ct);
 
         return Results.Ok(ToResponse(category));
     }
@@ -175,6 +198,7 @@ public static class CategoriesEndpoints
             return Results.Unauthorized();
         }
 
+        await using var treeWrite = await BeginTreeWriteAsync(db, ct);
         var category = await db.Categories.FirstOrDefaultAsync(c => c.Id == id && c.UserId == userId.Value, ct);
         if (category is null)
         {
@@ -196,7 +220,8 @@ public static class CategoriesEndpoints
         // values.
         var isReferenced = await db.Transactions.AnyAsync(t => t.CategoryId == id, ct)
             || await db.CategoryRules.AnyAsync(r => r.CategoryId == id, ct)
-            || await db.CategoryMappings.AnyAsync(m => m.CategoryId == id, ct);
+            || await db.CategoryMappings.AnyAsync(m => m.CategoryId == id, ct)
+            || await db.Categories.AnyAsync(c => c.UserId == userId.Value && c.ParentCategoryId == id, ct);
 
         if (isReferenced)
         {
@@ -207,8 +232,30 @@ public static class CategoriesEndpoints
 
         db.Categories.Remove(category);
         await db.SaveChangesAsync(ct);
+        if (treeWrite is not null) await treeWrite.CommitAsync(ct);
 
         return Results.NoContent();
+    }
+
+    private static async Task<IDbContextTransaction?> BeginTreeWriteAsync(SimpleFinanceDbContext db, CancellationToken ct)
+    {
+        if (!db.Database.IsNpgsql())
+        {
+            return null;
+        }
+
+        var transaction = await db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            // Serialize mutations that validate another row in the tree before writing.
+            await db.Database.ExecuteSqlRawAsync("LOCK TABLE \"Categories\" IN SHARE ROW EXCLUSIVE MODE", ct);
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
     }
 
     // Threads the authenticated caller's UserId into FluentValidation's RootContextData so a
@@ -272,7 +319,7 @@ public sealed class CreateCategoryValidator : AbstractValidator<CreateCategoryCo
         RuleFor(x => x.Name).NotEmpty().MaximumLength(128);
 
         RuleFor(x => x.Type)
-            .Must(type => Enum.TryParse<CategoryType>(type, ignoreCase: true, out _))
+            .Must(type => Enum.TryParse<CategoryType>(type, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
             .WithMessage("type must be one of: Expense, Income, Transfer.");
 
         RuleFor(x => x.ParentCategoryId)
@@ -301,7 +348,7 @@ public sealed class UpdateCategoryValidator : AbstractValidator<UpdateCategoryCo
         RuleFor(x => x.Name).NotEmpty().MaximumLength(128);
 
         RuleFor(x => x.Type)
-            .Must(type => Enum.TryParse<CategoryType>(type, ignoreCase: true, out _))
+            .Must(type => Enum.TryParse<CategoryType>(type, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
             .WithMessage("type must be one of: Expense, Income, Transfer.");
 
         RuleFor(x => x.ParentCategoryId)

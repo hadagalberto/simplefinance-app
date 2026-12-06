@@ -218,6 +218,43 @@ public class ExportServiceTests
     }
 
     [Fact]
+    public void WriteCsv_NeutralizesFormulaLikeTextAndPreservesSignedAmounts()
+    {
+        using var db = CreateDbContext();
+        using var stream = new MemoryStream();
+        new ExportService(db).WriteCsv(new ExportTable(["Description", "Amount"],
+        [
+            ["=1+1", "-42.50"],
+            ["  @SUM(1,2)", "3.00"],
+            ["ordinary, \"quoted\" text", "0.00"],
+            ["\tordinary text", "1.00"],
+            ["-42.50", "-1.00"],
+        ]), stream);
+        stream.Position = 0;
+
+        using var reader = new StreamReader(stream);
+        using var csv = new CsvReader(reader, CultureInfo.InvariantCulture);
+        Assert.True(csv.Read());
+        csv.ReadHeader();
+        // OWASP CSV Injection describes the spreadsheet formula prefixes and text escape.
+        // https://owasp.org/www-community/attacks/CSV_Injection
+        string[][] expected =
+        [
+            ["'=1+1", "-42.50"],
+            ["'  @SUM(1,2)", "3.00"],
+            ["ordinary, \"quoted\" text", "0.00"],
+            ["'\tordinary text", "1.00"],
+            ["-42.50", "-1.00"],
+        ];
+        foreach (var row in expected)
+        {
+            Assert.True(csv.Read());
+            Assert.Equal(row, new[] { csv.GetField(0), csv.GetField(1) });
+        }
+        Assert.False(csv.Read());
+    }
+
+    [Fact]
     public void WriteCsv_ProducesHeaderRow_ThenDataRows_ReadableByCsvHelper()
     {
         var table = new ExportTable(

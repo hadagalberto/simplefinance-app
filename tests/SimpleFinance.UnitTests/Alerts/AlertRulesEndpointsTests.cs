@@ -71,6 +71,23 @@ public class AlertRulesEndpointsTests
     }
 
     [Fact]
+    public async Task PostAlertRule_RejectsUndefinedNumericTypesAndChannels()
+    {
+        using var factory = new AlertRulesApiFactory();
+        using var client = factory.CreateClient();
+        var (token, _) = await SetupAndLoginAsync(client);
+
+        // The allowed rule and channel values are finite enums. A parseable integer outside
+        // either enum cannot be evaluated by the alert job or routed by the dispatcher.
+        foreach (var (type, channel) in new[] { ("999", "Email"), ("BudgetThreshold", "999") })
+        {
+            using var request = AuthedPost("/api/alert-rules", token, new { type, channel, isActive = true });
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task PostAlertRule_CategoryBelongsToAnotherUser_Returns400()
     {
         using var factory = new AlertRulesApiFactory();

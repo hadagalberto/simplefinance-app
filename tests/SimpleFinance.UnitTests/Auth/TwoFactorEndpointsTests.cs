@@ -68,6 +68,115 @@ public class TwoFactorEndpointsTests
     }
 
     [Fact]
+    public async Task EnabledTwoFactor_CannotBeReenrolledWithAnExistingBearerToken()
+    {
+        using var factory = new AuthApiFactory();
+        using var client = factory.CreateClient();
+        await SetupUserAsync(client);
+        var bearer = await LoginAndGetAccessTokenAsync(client);
+        var (secret, _) = await EnableAndActivateTwoFactorAsync(client);
+
+        // A bearer token establishes a session. It must not replace the already enrolled factor.
+        using var enable = AuthedPost(bearer, "/api/auth/2fa/enable");
+        using var enableResponse = await client.SendAsync(enable);
+        using var activate = AuthedPost(bearer, "/api/auth/2fa/activate", new { code = ComputeTotpCode(secret) });
+        using var activateResponse = await client.SendAsync(activate);
+        Assert.Equal(HttpStatusCode.Conflict, enableResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, activateResponse.StatusCode);
+
+        using var login = await client.PostAsJsonAsync("/api/auth/login", new { email = SetupEmail, password = SetupPassword });
+        var pendingToken = (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pendingToken").GetString();
+        using var verify = await client.PostAsJsonAsync("/api/auth/2fa/verify", new { pendingToken, code = ComputeTotpCode(secret) });
+        Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
+    }
+
+    [Fact]
+    public async Task Verify_FixedWindowCapsAttemptsAtTenEvenWithChangingSubmittedTokens()
+    {
+        using var factory = new AuthApiFactory();
+        using var client = factory.CreateClient();
+        await SetupUserAsync(client);
+        await EnableAndActivateTwoFactorAsync(client);
+        using var login = await client.PostAsJsonAsync("/api/auth/login", new { email = SetupEmail, password = SetupPassword });
+        var pendingToken = (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pendingToken").GetString()!;
+
+        // Invalid challenges must not consume the account's attempt budget. Only challenges
+        // issued after password verification should be allowed to spend it.
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            using var response = await client.PostAsJsonAsync("/api/auth/2fa/verify", new
+            {
+                pendingToken = $"invalid-pending-token-{attempt}",
+                code = "?",
+            });
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+
+        for (var attempt = 0; attempt < 11; attempt++)
+        {
+            using var response = await client.PostAsJsonAsync("/api/auth/2fa/verify", new { pendingToken, code = "?" });
+            Assert.Equal(attempt < 10 ? HttpStatusCode.Unauthorized : HttpStatusCode.TooManyRequests,
+                response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Activate_RevokesPasswordOnlyRefreshSessionsAndKeepsTheVerifiedBrowserSignedIn()
+    {
+        using var factory = new AuthApiFactory();
+        using var enrollment = factory.CreateClient();
+        using var passwordOnly = factory.CreateClient();
+        await SetupUserAsync(enrollment);
+        await LoginAndGetAccessTokenAsync(passwordOnly);
+        await EnableAndActivateTwoFactorAsync(enrollment);
+
+        // The PRD requires 2FA once activated. A pre-enrollment refresh cookie cannot keep
+        // issuing access tokens, while the browser that submitted the TOTP code can refresh.
+        using var rejected = await passwordOnly.PostAsync("/api/auth/refresh", null);
+        using var accepted = await enrollment.PostAsync("/api/auth/refresh", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+    }
+
+    [Fact]
+    public async Task Verify_AcceptedTotpCodeCannotIssueAnotherSession()
+    {
+        using var factory = new AuthApiFactory();
+        using var client = factory.CreateClient();
+        await SetupUserAsync(client);
+        var (secret, _) = await EnableAndActivateTwoFactorAsync(client);
+        using var login = await client.PostAsJsonAsync("/api/auth/login", new { email = SetupEmail, password = SetupPassword });
+        var pendingToken = (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pendingToken").GetString();
+        var code = ComputeTotpCode(secret);
+
+        // RFC 6238 section 5.2 permits a code once per accepted step, including within the
+        // drift window. https://www.rfc-editor.org/rfc/rfc6238#section-5.2
+        using var first = await client.PostAsJsonAsync("/api/auth/2fa/verify", new { pendingToken, code });
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        using var replay = await client.PostAsJsonAsync("/api/auth/2fa/verify", new { pendingToken, code });
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+        Assert.False(replay.Headers.Contains("Set-Cookie"));
+    }
+
+    [Fact]
+    public async Task PendingToken_IsRejectedByTheBearerAuthenticationHandler()
+    {
+        using var factory = new AuthApiFactory();
+        using var client = factory.CreateClient();
+        await SetupUserAsync(client);
+        await EnableAndActivateTwoFactorAsync(client);
+        using var login = await client.PostAsJsonAsync("/api/auth/login", new { email = SetupEmail, password = SetupPassword });
+        var pendingToken = (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pendingToken").GetString()!;
+
+        // A signed challenge is an unfinished login. The middleware must challenge it before
+        // endpoints such as Hangfire can use the principal as a fully authenticated identity.
+        using var request = AuthedPost(pendingToken, "/api/auth/2fa/enable");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("Bearer", Assert.Single(response.Headers.WwwAuthenticate).Scheme);
+    }
+
+    [Fact]
     public async Task Enable_Authenticated_ReturnsSecretUriAndQrCode_WithoutEnablingTwoFactor()
     {
         using var factory = new AuthApiFactory();

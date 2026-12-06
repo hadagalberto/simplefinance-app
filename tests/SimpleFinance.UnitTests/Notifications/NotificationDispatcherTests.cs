@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SimpleFinance.Domain.Enums;
 using SimpleFinance.Infrastructure.Notifications;
@@ -90,8 +91,8 @@ public class NotificationDispatcherTests
         var telegram = new FakeNotificationChannel(
             NotificationChannelType.Telegram, isConfigured: true, shouldThrow: true);
         var email = new FakeNotificationChannel(NotificationChannelType.Email, isConfigured: true);
-        var dispatcher = new NotificationDispatcher(
-            [telegram, email], NullLogger<NotificationDispatcher>.Instance);
+        var logger = new RecordingLogger();
+        var dispatcher = new NotificationDispatcher([telegram, email], logger);
 
         var exception = await Record.ExceptionAsync(() => dispatcher.DispatchAsync(
             NotificationChannelType.Both, "title", "message", "user@example.com", CancellationToken.None));
@@ -99,6 +100,24 @@ public class NotificationDispatcherTests
         Assert.Null(exception);
         Assert.Equal(1, telegram.SendAsyncCallCount);
         Assert.Equal(1, email.SendAsyncCallCount);
+        // Provider error details may contain secrets and can also be carried by the exception object.
+        var entry = Assert.Single(logger.Errors);
+        Assert.DoesNotContain(FakeNotificationChannel.SensitiveDetail, entry.Message);
+        Assert.Null(entry.Exception);
+    }
+
+    [Fact]
+    public async Task DispatchAsync_CanceledRequestDoesNotSendToAnyChannel()
+    {
+        var telegram = new FakeNotificationChannel(NotificationChannelType.Telegram, isConfigured: true);
+        var dispatcher = new NotificationDispatcher([telegram], NullLogger<NotificationDispatcher>.Instance);
+        using var source = new CancellationTokenSource();
+        source.Cancel();
+
+        // A canceled operation must stop before an irreversible external send.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dispatcher.DispatchAsync(
+            NotificationChannelType.Telegram, "title", "message", "user@example.com", source.Token));
+        Assert.Equal(0, telegram.SendAsyncCallCount);
     }
 
     [Fact]
@@ -115,6 +134,19 @@ public class NotificationDispatcherTests
         Assert.Equal(1, telegram.SendAsyncCallCount);
         Assert.Equal(0, email.SendAsyncCallCount);
     }
+
+    private sealed class RecordingLogger : ILogger<NotificationDispatcher>
+    {
+        public List<(string Message, Exception? Exception)> Errors { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Error;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel)) Errors.Add((formatter(state, exception), exception));
+        }
+    }
 }
 
 /// <summary>
@@ -125,6 +157,7 @@ public class NotificationDispatcherTests
 internal sealed class FakeNotificationChannel(
     NotificationChannelType type, bool isConfigured, bool shouldThrow = false) : INotificationChannel
 {
+    public const string SensitiveDetail = "synthetic provider credential marker";
     public NotificationChannelType Type => type;
 
     public bool IsConfigured => isConfigured;
@@ -137,7 +170,7 @@ internal sealed class FakeNotificationChannel(
 
         if (shouldThrow)
         {
-            throw new InvalidOperationException("Simulated channel failure");
+            throw new InvalidOperationException(SensitiveDetail);
         }
 
         return Task.CompletedTask;

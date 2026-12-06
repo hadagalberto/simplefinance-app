@@ -335,18 +335,21 @@ public class AiEndpointsTests
         Assert.True(body.GetProperty("deepSeekKeyPresent").GetBoolean()); // env fallback keeps it present
     }
 
-    [Fact]
-    public async Task GetUsage_ReturnsMonthAggregateWithCap()
+    [Theory]
+    [InlineData("2026-07")]
+    [InlineData("9999-12")]
+    public async Task GetUsage_ReturnsMonthAggregateWithCap(string month)
     {
         using var factory = new AiApiFactory();
         using var client = factory.CreateClient();
         var (accessToken, _) = await SetupAndLoginAsync(client);
 
-        var response = await client.SendAsync(AuthedGet("/api/ai/usage?month=2026-07", accessToken));
+        var response = await client.SendAsync(AuthedGet($"/api/ai/usage?month={month}", accessToken));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("2026-07", body.GetProperty("month").GetString());
+        // The final Gregorian month has no representable next DateTime month, but is valid.
+        Assert.Equal(month, body.GetProperty("month").GetString());
         Assert.Equal(3.00m, body.GetProperty("monthlyBudgetUsd").GetDecimal()); // default cap
         Assert.Equal(0m, body.GetProperty("totalCostUsd").GetDecimal()); // no usage yet
         Assert.Equal(JsonValueKind.Array, body.GetProperty("features").ValueKind);

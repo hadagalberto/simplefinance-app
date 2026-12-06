@@ -75,8 +75,7 @@ public sealed class PluggyApiKeyProvider
                 return _apiKey;
             }
 
-            var client = _httpClientFactory.CreateClient(HttpClientName);
-            var response = await client.PostAsJsonAsync(
+            using var response = await _httpClientFactory.CreateClient(HttpClientName).PostAsJsonAsync(
                 "/auth",
                 new PluggyAuthRequest(_options.ClientId, _options.ClientSecret),
                 ct);

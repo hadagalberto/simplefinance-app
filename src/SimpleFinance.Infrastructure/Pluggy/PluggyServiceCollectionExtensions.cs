@@ -27,7 +27,9 @@ public static class PluggyServiceCollectionExtensions
         {
             var options = sp.GetRequiredService<IOptions<PluggyOptions>>().Value;
             client.BaseAddress = new Uri(options.BaseUrl);
-        }).AddStandardResilienceHandler();
+        })
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+            .AddStandardResilienceHandler();
 
         // Singleton: the API key cache must be shared app-wide, not per-request-scoped —
         // otherwise every request would re-authenticate against Pluggy (PLG-01).
@@ -39,7 +41,10 @@ public static class PluggyServiceCollectionExtensions
         {
             var options = sp.GetRequiredService<IOptions<PluggyOptions>>().Value;
             client.BaseAddress = new Uri(options.BaseUrl);
-        }).AddStandardResilienceHandler();
+        })
+            // Automatic redirects can forward the custom API-key header to another origin.
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+            .AddStandardResilienceHandler();
 
         // 02-03: PluggyDataProvider is the sole implementation of IFinancialDataProvider --
         // Application-layer code (02-04's reconciler onward) depends only on this interface,

@@ -97,6 +97,29 @@ public class RefreshTokenServiceTests
     }
 
     [Fact]
+    public async Task RotateAsync_StaleConcurrentReaderCannotCreateAnotherSuccessor()
+    {
+        await using var winner = TestDatabase.CreateContext();
+        await using var contender = TestDatabase.CreateContext();
+        var userId = Guid.NewGuid();
+        var options = Options.Create(CreateJwtOptions());
+        var winningService = new RefreshTokenService(winner, options);
+        var (original, _) = await winningService.IssueAsync(userId);
+        var stale = await contender.RefreshTokens.SingleAsync(row => row.UserId == userId);
+        Assert.Null(stale.RevokedAt);
+
+        // RFC 9700 section 4.14.2 calls for one valid replacement and family invalidation
+        // when an invalidated predecessor is used again. https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2
+        Assert.Equal(RefreshRotationOutcome.Success, (await winningService.RotateAsync(original)).Outcome);
+        var replay = await new RefreshTokenService(contender, options).RotateAsync(original);
+        Assert.Equal(RefreshRotationOutcome.ReusedAndFamilyRevoked, replay.Outcome);
+
+        var rows = await winner.RefreshTokens.AsNoTracking().Where(row => row.UserId == userId).ToListAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, row => Assert.NotNull(row.RevokedAt));
+    }
+
+    [Fact]
     public async Task RotateAsync_ExpiredToken_ReturnsExpired()
     {
         await using var db = CreateDbContext();

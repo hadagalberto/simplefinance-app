@@ -9,9 +9,11 @@ using Hangfire.States;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
 using SimpleFinance.Domain.Entities;
 using SimpleFinance.Infrastructure.Persistence;
 
@@ -109,6 +111,24 @@ public class WebhookEndpointTests
     }
 
     [Fact]
+    public async Task JobCreationFailure_ReleasesEventForRetry()
+    {
+        using var factory = new WebhookApiFactory();
+        using var client = factory.CreateClient();
+        factory.BackgroundJobClient.FailNextCreate = true;
+
+        // Once the queue rejects a job, retrying the same provider event must be able to enqueue it.
+        using var first = await SendValidWebhookAsync(client, "evt-failed-enqueue", "item/updated", "item-1");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, first.StatusCode);
+        Assert.Empty(await GetWebhookEventsAsync(factory));
+
+        using var retry = await SendValidWebhookAsync(client, "evt-failed-enqueue", "item/updated", "item-1");
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Single(await GetWebhookEventsAsync(factory));
+        Assert.Single(factory.BackgroundJobClient.CreatedJobs);
+    }
+
+    [Fact]
     public async Task MalformedPayload_MissingEventId_ReturnsBadRequest()
     {
         using var factory = new WebhookApiFactory();
@@ -124,6 +144,92 @@ public class WebhookEndpointTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(await GetWebhookEventsAsync(factory));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("{\"eventId\":\"invalid\\u0000id\"}")]
+    [InlineData("{\"eventId\":\"invalid\\uD800id\"}")]
+    public async Task MalformedPayload_IsRejectedWithoutPersistingOrEnqueuing(string body)
+    {
+        using var factory = new WebhookApiFactory();
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, WebhookPath)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add(WebhookApiFactory.SecretHeaderName, WebhookApiFactory.SecretHeaderValue);
+
+        // Only an object with a Unicode identifier representable in PostgreSQL text is valid.
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(await GetWebhookEventsAsync(factory));
+        Assert.Empty(factory.BackgroundJobClient.CreatedJobs);
+    }
+
+    [Fact]
+    public async Task EventIdentifierExceedingDatabaseColumn_IsRejectedBeforePersistence()
+    {
+        using var factory = new WebhookApiFactory();
+        using var client = factory.CreateClient();
+
+        // WebhookEvents.EventId is a varchar(64). An oversized ID cannot be enqueued safely.
+        using var response = await SendValidWebhookAsync(client, new string('a', 65), "item/updated", "item-1");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(await GetWebhookEventsAsync(factory));
+        Assert.Empty(factory.BackgroundJobClient.CreatedJobs);
+    }
+
+    [Fact]
+    public async Task InvalidUtf8_IsRejectedInsteadOfReplacingBytesInAnIdentifier()
+    {
+        using var factory = new WebhookApiFactory();
+        using var client = factory.CreateClient();
+        // RFC 8259 section 8.1 requires UTF-8. A lead byte 0xC3 followed by 0x28 is invalid.
+        // https://www.rfc-editor.org/rfc/rfc8259#section-8.1
+        byte[] body = [.. "{\"eventId\":\""u8, 0xC3, 0x28, .. "\"}"u8];
+        using var request = new HttpRequestMessage(HttpMethod.Post, WebhookPath) { Content = new ByteArrayContent(body) };
+        request.Headers.Add(WebhookApiFactory.SecretHeaderName, WebhookApiFactory.SecretHeaderValue);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(await GetWebhookEventsAsync(factory));
+    }
+
+    [Fact]
+    public async Task PayloadBeyondReverseProxyLimit_IsRejectedBeforeParsing()
+    {
+        using var factory = new WebhookApiFactory();
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, WebhookPath)
+        {
+            // frontend/nginx.conf enforces a 10 MiB body limit, also enforced at the API boundary.
+            Content = new ByteArrayContent(new byte[10 * 1024 * 1024 + 1]),
+        };
+        request.Headers.Add(WebhookApiFactory.SecretHeaderName, WebhookApiFactory.SecretHeaderValue);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.Empty(await GetWebhookEventsAsync(factory));
+    }
+
+    [Fact]
+    public async Task ConcurrentDuplicateInsert_IsAcknowledgedWithoutEnqueuingAgain()
+    {
+        using var factory = new WebhookApiFactory(new ConcurrentDuplicateInsert());
+        using var client = factory.CreateClient();
+        using var response = await SendValidWebhookAsync(client, "evt-contended", "item/updated", "item-1");
+
+        // A unique-index conflict on EventId means the other delivery owns the enqueue.
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty(factory.BackgroundJobClient.CreatedJobs);
+    }
+
+    private sealed class ConcurrentDuplicateInsert : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            throw new DbUpdateException("Synthetic duplicate webhook insert", new PostgresException(
+                "duplicate event", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, constraintName: "IX_WebhookEvents_EventId"));
     }
 
     private static async Task<HttpResponseMessage> SendValidWebhookAsync(HttpClient client, string eventId, string eventType, string itemId)
@@ -154,7 +260,7 @@ public class WebhookEndpointTests
 /// so this factory registers a fake <see cref="IBackgroundJobClient"/> in its place -- the
 /// endpoint under test resolves IBackgroundJobClient from DI either way.
 /// </summary>
-internal sealed class WebhookApiFactory : WebApplicationFactory<Program>
+internal sealed class WebhookApiFactory(SaveChangesInterceptor? interceptor = null) : WebApplicationFactory<Program>
 {
     internal const string SecretHeaderName = "X-Webhook-Secret";
     internal const string SecretHeaderValue = "integration-test-webhook-secret";
@@ -203,7 +309,10 @@ internal sealed class WebhookApiFactory : WebApplicationFactory<Program>
             }
 
             services.AddDbContext<SimpleFinanceDbContext>(options =>
-                options.UseInMemoryDatabase(_databaseName));
+            {
+                options.UseInMemoryDatabase(_databaseName);
+                if (interceptor is not null) options.AddInterceptors(interceptor);
+            });
 
             // Real Hangfire (AddHangfire/AddHangfireServer) is never registered under "Testing"
             // (Program.cs's guard) -- swap in the fake so WebhookEndpoints can still resolve
@@ -222,9 +331,15 @@ internal sealed class WebhookApiFactory : WebApplicationFactory<Program>
 internal sealed class FakeBackgroundJobClient : IBackgroundJobClient
 {
     public List<Job> CreatedJobs { get; } = [];
+    public bool FailNextCreate { get; set; }
 
     public string Create(Job job, IState state)
     {
+        if (FailNextCreate)
+        {
+            FailNextCreate = false;
+            throw new BackgroundJobClientException("Synthetic queue failure", new InvalidOperationException());
+        }
         CreatedJobs.Add(job);
         return Guid.NewGuid().ToString("N");
     }
