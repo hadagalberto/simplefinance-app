@@ -19,6 +19,8 @@ const ALLOWED_CONSOLE_ERRORS: { url: RegExp; status: number }[] = [
   // AI features are off on the throwaway stack; these empty-state endpoints answer 404.
   { url: /\/api\/ai\/forecast(\?|$)/, status: 404 },
   { url: /\/api\/ai\/summary(\/|\?|$)/, status: 404 },
+  // The connections error test simulates missing server credentials.
+  { url: /\/api\/pluggy\/connect-token$/, status: 503 },
 ]
 
 const firstPartyHost = process.env.E2E_BASE_URL && new URL(process.env.E2E_BASE_URL).host

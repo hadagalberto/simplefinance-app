@@ -54,8 +54,11 @@ public sealed class PluggyClient
             () => new HttpRequestMessage(HttpMethod.Post, "/connect_token") { Content = JsonContent.Create(request) },
             ct);
 
-        var body = await response.Content.ReadFromJsonAsync<PluggyConnectTokenResponse>(cancellationToken: ct)
-            ?? throw new InvalidOperationException("Pluggy POST /connect_token returned an empty response body.");
+        var body = await response.Content.ReadFromJsonAsync<PluggyConnectTokenResponse>(cancellationToken: ct);
+        if (string.IsNullOrWhiteSpace(body?.AccessToken))
+        {
+            throw new InvalidDataException("Pluggy POST /connect_token did not return a connect token.");
+        }
 
         return body.AccessToken;
     }
@@ -68,7 +71,7 @@ public sealed class PluggyClient
             ct);
 
         return await response.Content.ReadFromJsonAsync<PluggyItemResponse>(cancellationToken: ct)
-            ?? throw new InvalidOperationException($"Pluggy GET /items/{itemId} returned an empty response body.");
+            ?? throw new InvalidDataException("Pluggy GET /items returned an empty response body.");
     }
 
     /// <summary>

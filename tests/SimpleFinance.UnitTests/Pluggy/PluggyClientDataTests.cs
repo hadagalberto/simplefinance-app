@@ -88,8 +88,10 @@ public class PluggyClientDataTests
         return new PluggyClient(httpClient, apiKeyProvider, options);
     }
 
-    [Fact]
-    public async Task PluggyHttpClient_DoesNotFollowARedirectWithTheApiKey()
+    [Theory]
+    [InlineData(false, HttpStatusCode.Redirect)]
+    [InlineData(true, HttpStatusCode.TemporaryRedirect)]
+    public async Task PluggyHttpClients_DoNotFollowRedirectsWithCredentials(bool redirectAuth, HttpStatusCode expectedStatus)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var ct = timeout.Token;
@@ -98,10 +100,12 @@ public class PluggyClientDataTests
         host.WebHost.UseUrls("http://127.0.0.1:0");
         await using var app = host.Build();
         var redirectHits = 0;
-        app.MapPost("/auth", () => Results.Json(new { apiKey = ApiKey }));
+        app.MapPost("/auth", (HttpContext context) => redirectAuth
+            ? Results.Redirect($"http://localhost:{context.Request.Host.Port}/untrusted", preserveMethod: true)
+            : Results.Json(new { apiKey = ApiKey }));
         app.MapGet("/accounts", (HttpContext context) =>
             Results.Redirect($"http://localhost:{context.Request.Host.Port}/untrusted"));
-        app.MapGet("/untrusted", () =>
+        app.MapMethods("/untrusted", ["GET", "POST"], () =>
         {
             Interlocked.Increment(ref redirectHits);
             return Results.Json(new { results = Array.Empty<object>() });
@@ -127,12 +131,33 @@ public class PluggyClientDataTests
         }
         await using var provider = services.BuildServiceProvider();
 
-        // The alternate loopback origin is untrusted, so the client must return the redirect
-        // failure without visiting it. Only the two fixture endpoints ever receive a request.
+        // RFC 9110 §15.4.8 preserves method and body on a 307. Following the auth redirect
+        // would send the original credentials to another origin, and following the resource
+        // redirect could forward the API key header.
         var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
             provider.GetRequiredService<PluggyClient>().GetAccountsAsync("synthetic", ct));
-        Assert.Equal(HttpStatusCode.Redirect, error.StatusCode);
+        Assert.Equal(expectedStatus, error.StatusCode);
         Assert.Equal(0, Volatile.Read(ref redirectHits));
+    }
+
+    [Theory]
+    [InlineData("{}", null)]
+    [InlineData("""{"accessToken":"synthetic-widget-value"}""", "synthetic-widget-value")]
+    public async Task CreateConnectTokenAsync_RequiresATokenInTheProviderResponse(string json, string? expectedToken)
+    {
+        var sut = CreateSut(new Dictionary<string, string> { ["/connect_token"] = json }, out var handler);
+
+        // The widget needs the nonempty token supplied by the fixture. An absent token
+        // cannot initialize it, even when the provider answered with HTTP 200.
+        if (expectedToken is null)
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => sut.CreateConnectTokenAsync(null, CancellationToken.None));
+        }
+        else
+        {
+            Assert.Equal(expectedToken, await sut.CreateConnectTokenAsync(null, CancellationToken.None));
+        }
+        Assert.True(Assert.Single(handler.Responses).Disposed);
     }
 
     private sealed class LoopbackOnlyHandler : DelegatingHandler

@@ -15,4 +15,4 @@ Os testes relacionais usam PostgreSQL em memória com pgvector. Como o PGlite mu
 
 ## Build e execução
 
-`dotnet build SimpleFinance.sln` compila a API .NET 10 e o projeto xUnit. `npm --prefix frontend ci` instala as dependências do cliente e `npm --prefix frontend run build` gera a SPA em `frontend/dist/`. Para desenvolvimento, `dotnet run --project src/SimpleFinance.Api` inicia a API e `npm --prefix frontend run dev` inicia o Vite. A API em execução normal usa PostgreSQL com pgvector. As instruções de configuração, deploy e [testes](../README.md#testes-automatizados) estão no README.
+A solução .NET compila a API e o projeto xUnit. O build do Vite gera a SPA em `frontend/dist/`. A API em execução normal usa PostgreSQL com pgvector. O runner de navegador inicia o Vite e uma instância da API em portas de loopback usando um banco sintético. Veja a [configuração de execução](../README.md#primeiros-passos) e o [guia de contribuição](../CONTRIBUTING.md).

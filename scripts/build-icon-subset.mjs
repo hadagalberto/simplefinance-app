@@ -52,8 +52,7 @@
  *   0  subset written, or --check found it current
  *   1  an icon name does not resolve, another icon set is referenced, or
  *      --check found the committed file stale or absent (missing/extra names listed)
- *   2  the source set or its license info is missing (run npm install in
- *      frontend/), the src dir is missing, or a usage error
+ *   2  missing dependencies or source directory, invalid JSON, or a usage error
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -316,14 +315,25 @@ export function buildSubset(set, info, names) {
   return sortDeep(subset)
 }
 
+function readJsonObject(path) {
+  const raw = readFileSync(path, 'utf8')
+  try {
+    const value = JSON.parse(raw)
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+  }
+  throw new SetupError(`expected a JSON object in ${path}`)
+}
+
 function loadSet(source) {
-  const hint = 'run npm install in frontend/ (the generator reads the @iconify-json/lucide dev dependency)'
+  const hint = 'run npm --prefix frontend ci (the generator reads the @iconify-json/lucide dev dependency)'
   if (!existsSync(source)) throw new SetupError(`icon set not found: ${source}; ${hint}`)
-  const set = JSON.parse(readFileSync(source, 'utf8'))
+  const set = readJsonObject(source)
   if (set.prefix !== BUNDLED_SET || !set.icons) throw new SetupError(`${source} is not the lucide icon set`)
   let info = set.info
   const infoFile = join(dirname(source), 'info.json')
-  if (!info && existsSync(infoFile)) info = JSON.parse(readFileSync(infoFile, 'utf8'))
+  if (!info && existsSync(infoFile)) info = readJsonObject(infoFile)
   if (!info?.license) throw new SetupError(`lucide license info not found next to ${source}; ${hint}`)
   const keep = { name: info.name, author: info.author, license: info.license }
   return { set, info: keep }
@@ -373,7 +383,7 @@ function main(argv) {
     process.stderr.write(`${outRel} is missing; run node scripts/build-icon-subset.mjs\n`)
     return 1
   }
-  const committed = JSON.parse(readFileSync(options.out, 'utf8'))
+  const committed = readJsonObject(options.out)
   if (JSON.stringify(sortDeep(committed)) === JSON.stringify(fresh)) {
     process.stdout.write(`${outRel} is current (${Object.keys(fresh.icons).length} icons)\n`)
     return 0

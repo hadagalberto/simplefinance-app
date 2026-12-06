@@ -15,6 +15,7 @@ using SimpleFinance.Application.Sync;
 using SimpleFinance.Domain.Entities;
 using SimpleFinance.Domain.Enums;
 using SimpleFinance.Infrastructure.Persistence;
+using SimpleFinance.Infrastructure.Pluggy;
 using SimpleFinance.UnitTests.Sync;
 
 namespace SimpleFinance.UnitTests.Connections;
@@ -41,6 +42,62 @@ public class ConnectionsEndpointsTests
         var response = await client.PostAsJsonAsync("/api/pluggy/connect-token", new { });
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ConnectToken_InvalidProviderCredentials_IdentifyTheServerSettings()
+    {
+        using var factory = new ConnectionsApiFactory();
+        using var client = factory.CreateClient();
+        var token = await SetupAndLoginAsync(client);
+        factory.FinancialDataProvider.Failure = new PluggyCredentialsException();
+
+        using var response = await client.SendAsync(AuthedJsonPost("/api/pluggy/connect-token", token, new { }));
+
+        // The client cannot remedy omitted server credentials by changing its request.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("pluggy_credentials", body.GetProperty("error").GetString());
+        Assert.Contains("Pluggy__ClientId and Pluggy__ClientSecret", body.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task ProviderFailure_LeavesConnectionStateUnchangedAndReturnsSafeErrors()
+    {
+        using var factory = new ConnectionsApiFactory();
+        using var client = factory.CreateClient();
+        var token = await SetupAndLoginAsync(client);
+        using var registered = await client.SendAsync(
+            AuthedJsonPost("/api/connections", token, new { pluggyItemId = "existing-item" }));
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        var id = await factory.GetConnectionIdAsync("existing-item");
+
+        factory.FinancialDataProvider.Failure = new HttpRequestException("private upstream diagnostics");
+        using var failedRegistration = AuthedJsonPost("/api/connections", token, new { pluggyItemId = "new-item" });
+        using var failedReconnect = AuthedJsonPost($"/api/connections/{id}/reconnect-token", token, new { });
+        using var failedRemoval = new HttpRequestMessage(HttpMethod.Delete, $"/api/connections/{id}")
+        {
+            Content = JsonContent.Create(new { confirm = true }),
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+        };
+        foreach (var request in new[] { failedRegistration, failedReconnect, failedRemoval })
+        {
+            using var response = await client.SendAsync(request);
+            // RFC 9110 §15.6.3 describes 502 for a failed upstream response.
+            Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+            var text = await response.Content.ReadAsStringAsync();
+            using var body = JsonDocument.Parse(text);
+            Assert.Equal("pluggy_unavailable", body.RootElement.GetProperty("error").GetString());
+            Assert.Contains("Try again later", body.RootElement.GetProperty("message").GetString());
+            Assert.DoesNotContain("private upstream diagnostics", text);
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SimpleFinanceDbContext>();
+        var connection = Assert.Single(await db.Connections.IgnoreQueryFilters().ToListAsync());
+        Assert.Equal(id, connection.Id);
+        Assert.Null(connection.DeletedAt);
+        Assert.Single(factory.BackgroundJobClient.CreatedJobs);
     }
 
     [Fact]
@@ -534,6 +591,8 @@ internal sealed class ConnectionsApiFactory : WebApplicationFactory<Program>
 /// </summary>
 internal sealed class FakeConnectionsFinancialDataProvider : IFinancialDataProvider
 {
+    public Exception? Failure { get; set; }
+
     public List<string?> ConnectTokenRequests { get; } = [];
 
     public List<string> DeleteItemCalls { get; } = [];
@@ -545,12 +604,14 @@ internal sealed class FakeConnectionsFinancialDataProvider : IFinancialDataProvi
 
     public Task<string> CreateConnectTokenAsync(string? existingPluggyItemId, CancellationToken ct)
     {
+        if (Failure is { } error) return Task.FromException<string>(error);
         ConnectTokenRequests.Add(existingPluggyItemId);
         return Task.FromResult($"token-{ConnectTokenRequests.Count}-{Guid.NewGuid():N}");
     }
 
     public Task<ProviderItemStatus> GetItemStatusAsync(string pluggyItemId, CancellationToken ct)
     {
+        if (Failure is { } error) return Task.FromException<ProviderItemStatus>(error);
         var status = ItemStatusByItemId.TryGetValue(pluggyItemId, out var s) ? s : DefaultItemStatus;
         return Task.FromResult(status);
     }
@@ -568,6 +629,7 @@ internal sealed class FakeConnectionsFinancialDataProvider : IFinancialDataProvi
 
     public Task DeleteItemAsync(string pluggyItemId, CancellationToken ct)
     {
+        if (Failure is { } error) return Task.FromException(error);
         DeleteItemCalls.Add(pluggyItemId);
         return Task.CompletedTask;
     }
