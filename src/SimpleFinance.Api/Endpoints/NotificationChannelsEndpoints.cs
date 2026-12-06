@@ -89,9 +89,9 @@ public static class NotificationChannelsEndpoints
                 ct);
             return Results.Ok(new { sent = true });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            return Results.Json(new { sent = false, error = ex.Message }, statusCode: StatusCodes.Status502BadGateway);
+            return Results.Json(new { sent = false, error = "notification_send_failed" }, statusCode: StatusCodes.Status502BadGateway);
         }
     }
 

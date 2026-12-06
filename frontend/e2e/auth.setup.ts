@@ -3,7 +3,7 @@
 // data load (e2e/seed.sql) so the app specs have charts with series.
 import { test as setup, expect } from '@playwright/test'
 
-import { stackRun, stackSql } from './support/db'
+import { fixtureCounts } from './support/db'
 import { assertCleanConsole, guardConsole } from './support/fixtures'
 
 setup('create the first user through /setup', async ({ page }, testInfo) => {
@@ -23,9 +23,6 @@ setup('create the first user through /setup', async ({ page }, testInfo) => {
   await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
   assertCleanConsole(guard, testInfo)
 
-  // The seed needs the user (and the categories the API creates with it). This runs
-  // `node e2e/stack.mjs seed`, which pipes e2e/seed.sql into psql in the throwaway postgres container.
-  stackRun('seed')
-  expect(Number(stackSql('select count(*) from "Transactions"'))).toBeGreaterThanOrEqual(120)
-  expect(Number(stackSql('select count(*) from "NetWorthSnapshots"'))).toBeGreaterThanOrEqual(6)
+  // The seed has six months of 21 transactions, six snapshots and two date boundary transactions.
+  expect(await fixtureCounts(true)).toEqual({ users: 1, transactions: 128, snapshots: 6 })
 })

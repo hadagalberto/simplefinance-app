@@ -13,32 +13,19 @@ using SimpleFinance.Infrastructure.Reports;
 namespace SimpleFinance.UnitTests.Export;
 
 /// <summary>
-/// Postgres-backed integration tests for ExportService (07-06) -- report-table building depends
-/// on ReportsService, which itself depends on DashboardQueries/ReportQueries (Dapper,
-/// real-Postgres-only), exactly like ReportsServiceTests.cs (127.0.0.1:5433,
-/// ConnectionStrings__Test env var else the docker-compose default). Requires
-/// `docker compose up postgres -d` running locally first.
-///
-/// Every test scopes its rows to a fresh Guid UserId, so tests can run against the same shared
-/// database without interfering with each other or requiring cleanup.
+/// Exercises the production PostgreSQL queries against the isolated in-memory database.
 /// </summary>
 public class ExportServiceTests
 {
-    private static string GetConnectionString() =>
-        Environment.GetEnvironmentVariable("ConnectionStrings__Test")
-        ?? "Host=localhost;Port=5433;Database=simplefinance;Username=simplefinance;Password=changeme";
-
     private static SimpleFinanceDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<SimpleFinanceDbContext>()
-            .UseNpgsql(GetConnectionString(), vec => vec.UseVector())
-            .Options);
+        TestDatabase.CreateContext();
 
     private static ReportsService CreateReportsService(SimpleFinanceDbContext db)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Default"] = GetConnectionString(),
+                ["ConnectionStrings:Default"] = TestDatabase.ConnectionString,
             })
             .Build();
 
@@ -228,6 +215,43 @@ public class ExportServiceTests
             ["DisplayName", "Category", "AverageAmount", "Frequency", "LastSeenDate", "NextExpectedDate", "YearlyTotal", "IsSubscription", "IsActive"],
             table.Headers);
         Assert.Empty(table.Rows);
+    }
+
+    [Fact]
+    public void WriteCsv_NeutralizesFormulaLikeTextAndPreservesSignedAmounts()
+    {
+        using var db = CreateDbContext();
+        using var stream = new MemoryStream();
+        new ExportService(db).WriteCsv(new ExportTable(["Description", "Amount"],
+        [
+            ["=1+1", "-42.50"],
+            ["  @SUM(1,2)", "3.00"],
+            ["ordinary, \"quoted\" text", "0.00"],
+            ["\tordinary text", "1.00"],
+            ["-42.50", "-1.00"],
+        ]), stream);
+        stream.Position = 0;
+
+        using var reader = new StreamReader(stream);
+        using var csv = new CsvReader(reader, CultureInfo.InvariantCulture);
+        Assert.True(csv.Read());
+        csv.ReadHeader();
+        // OWASP CSV Injection describes the spreadsheet formula prefixes and text escape.
+        // https://owasp.org/www-community/attacks/CSV_Injection
+        string[][] expected =
+        [
+            ["'=1+1", "-42.50"],
+            ["'  @SUM(1,2)", "3.00"],
+            ["ordinary, \"quoted\" text", "0.00"],
+            ["'\tordinary text", "1.00"],
+            ["-42.50", "-1.00"],
+        ];
+        foreach (var row in expected)
+        {
+            Assert.True(csv.Read());
+            Assert.Equal(row, new[] { csv.GetField(0), csv.GetField(1) });
+        }
+        Assert.False(csv.Read());
     }
 
     [Fact]

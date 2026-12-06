@@ -77,9 +77,21 @@ public class RecoveryCodeService : IRecoveryCodeService
             return RecoveryCodeConsumeResult.AlreadyUsed;
         }
 
-        row.UsedAt = DateTime.UtcNow;
-        row.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        var now = DateTime.UtcNow;
+        row.UsedAt = now;
+        row.UpdatedAt = now;
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Count == 1 && ex.Entries[0].Entity == row)
+        {
+            var entry = _db.Entry(row);
+            await entry.ReloadAsync(ct);
+            return entry.State == EntityState.Detached
+                ? RecoveryCodeConsumeResult.NotFound
+                : RecoveryCodeConsumeResult.AlreadyUsed;
+        }
 
         return RecoveryCodeConsumeResult.Success;
     }

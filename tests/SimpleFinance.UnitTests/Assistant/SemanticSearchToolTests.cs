@@ -10,26 +10,13 @@ using SimpleFinance.UnitTests.Ai.Fakes;
 namespace SimpleFinance.UnitTests.Assistant;
 
 /// <summary>
-/// Behavior tests for the AI-CHAT-03 RAG tool <see cref="SemanticSearchTool"/> (17-03). The kNN path
-/// needs the real pgvector <c>vector(1536)</c> column, which only the Npgsql provider can map (the
-/// entity is Ignored off-Npgsql), so the ordering/isolation/redaction/cap tests run against the
-/// docker-compose Postgres at 127.0.0.1:5433 — the same fixture pattern as <c>AiEmbeddingJobTests</c>.
-/// A <see cref="FakeEmbeddingClient"/> supplies deterministic vectors so kNN ordering is assertable
-/// without a real OpenAI key. The degradation test uses the InMemory provider (non-Npgsql) to prove the
-/// tool returns <c>note:"indisponível"</c> rather than throwing.
-///
-/// Every test scopes its rows to a fresh Guid user, so tests share the database without interfering.
+/// Exercises pgvector ordering, ownership, redaction and limits with deterministic fake embeddings.
+/// The EF InMemory case also checks degradation when the vector store is unavailable.
 /// </summary>
 public class SemanticSearchToolTests
 {
-    private static string GetConnectionString() =>
-        Environment.GetEnvironmentVariable("ConnectionStrings__Test")
-        ?? "Host=localhost;Port=5433;Database=simplefinance;Username=simplefinance;Password=changeme";
-
     private static SimpleFinanceDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<SimpleFinanceDbContext>()
-            .UseNpgsql(GetConnectionString(), vec => vec.UseVector())
-            .Options);
+        TestDatabase.CreateContext();
 
     private static SimpleFinanceDbContext CreateInMemoryDbContext() =>
         new(new DbContextOptionsBuilder<SimpleFinanceDbContext>()

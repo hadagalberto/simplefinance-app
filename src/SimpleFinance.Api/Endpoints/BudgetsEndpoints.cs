@@ -42,6 +42,11 @@ public static class BudgetsEndpoints
         var resolvedYear = year ?? now.Year;
         var resolvedMonth = month ?? now.Month;
 
+        if (resolvedYear is < 1 or > 9999 || resolvedMonth is < 1 or > 12)
+        {
+            return Results.BadRequest(new { error = "year must be between 1 and 9999 and month between 1 and 12." });
+        }
+
         var result = await budgetService.GetBudgetsForMonthAsync(userId.Value, resolvedYear, resolvedMonth, ct);
         return Results.Ok(result);
     }

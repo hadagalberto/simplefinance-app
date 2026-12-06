@@ -10,34 +10,24 @@ using SimpleFinance.Infrastructure.Reporting;
 namespace SimpleFinance.UnitTests.Dashboard;
 
 /// <summary>
-/// Postgres-backed integration tests for DashboardService (05-06) -- DashboardService delegates
-/// every actual aggregate to DashboardQueries (Dapper), which requires a REAL Postgres connection
-/// (EF Core's InMemory provider has no ADO.NET connection behind it for Dapper to use). Same
-/// connection-string-resolution pattern as DashboardQueriesTests.cs/BudgetServiceTests.cs:
-/// ConnectionStrings__Test env var, else the docker-compose default at 127.0.0.1:5433. Requires
-/// `docker compose up postgres -d` running locally first.
-///
-/// Every test scopes its rows to a fresh Guid UserId, so tests can run against the same shared
-/// database without interfering with each other or requiring cleanup (matches
-/// DashboardQueriesTests.cs/BudgetServiceTests.cs precedent).
+/// Exercises the production PostgreSQL queries against the isolated in-memory database.
 /// </summary>
 public class DashboardServiceTests
 {
-    private static string GetConnectionString() =>
-        Environment.GetEnvironmentVariable("ConnectionStrings__Test")
-        ?? "Host=localhost;Port=5433;Database=simplefinance;Username=simplefinance;Password=changeme";
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 
     private static SimpleFinanceDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<SimpleFinanceDbContext>()
-            .UseNpgsql(GetConnectionString(), vec => vec.UseVector())
-            .Options);
+        TestDatabase.CreateContext();
 
     private static DashboardQueries CreateDashboardQueries()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Default"] = GetConnectionString(),
+                ["ConnectionStrings:Default"] = TestDatabase.ConnectionString,
             })
             .Build();
 
@@ -45,7 +35,7 @@ public class DashboardServiceTests
     }
 
     private static DashboardService CreateService(SimpleFinanceDbContext db) =>
-        new(db, CreateDashboardQueries());
+        new(db, CreateDashboardQueries(), new FixedClock(new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero)));
 
     private static Account NewAccount(Guid userId, AccountType type, decimal balance) => new()
     {
@@ -277,16 +267,17 @@ public class DashboardServiceTests
     public async Task GetIncomeExpenseAsync_SixMonthRange_GapFillsMissingMonthsWithZero()
     {
         var userId = Guid.NewGuid();
-        var now = DateTime.UtcNow;
-        var currentMonthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var currentMonthStart = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
         var threeMonthsBack = currentMonthStart.AddMonths(-3);
+        var nextMonth = currentMonthStart.AddMonths(1);
 
         await using var db = CreateDbContext();
         var account = NewAccount(userId, AccountType.Bank, balance: 1000m);
         db.Accounts.Add(account);
         db.Transactions.AddRange(
             NewTransaction(userId, account.Id, currentMonthStart.AddDays(5), amount: 1000m, TransactionType.Credit),
-            NewTransaction(userId, account.Id, currentMonthStart.AddDays(5), amount: 400m, TransactionType.Debit),
+            NewTransaction(userId, account.Id, nextMonth.AddMicroseconds(-1), amount: 400m, TransactionType.Debit),
+            NewTransaction(userId, account.Id, nextMonth, amount: 500m, TransactionType.Debit),
             NewTransaction(userId, account.Id, threeMonthsBack.AddDays(5), amount: 300m, TransactionType.Debit));
         await db.SaveChangesAsync();
 
@@ -298,6 +289,7 @@ public class DashboardServiceTests
         Assert.Equal(currentMonthStart.Year, current.Year);
         Assert.Equal(currentMonthStart.Month, current.Month);
         Assert.Equal(1000m, current.Income);
+        // July includes the final microsecond before August midnight.
         Assert.Equal(400m, current.Expense);
 
         var threeBack = result.Items[2];
@@ -332,30 +324,15 @@ public class DashboardServiceTests
     public async Task GetAtRiskBudgetsAsync_IncludesAttentionAndProjectedToExceed_ExcludesPlainOk()
     {
         var userId = Guid.NewGuid();
-        var now = DateTime.UtcNow;
-        var (year, month) = (now.Year, now.Month);
-        var midMonth = new DateTime(year, month, 1, 12, 0, 0, DateTimeKind.Utc);
-        var dayOfMonth = Math.Max(1, now.Day);
-        var daysInMonth = DateTime.DaysInMonth(year, month);
-        var ratio = (decimal)daysInMonth / dayOfMonth; // >= 1
-
+        const int year = 2026;
+        const int month = 7;
+        var lastMicrosecond = new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc).AddMicroseconds(-1);
         const decimal limit = 1000m;
-
-        // OK: percentOfCap safely below both 80% (Attention threshold) and 100/ratio% (the
-        // projection threshold), so it is never at-risk nor projected to exceed regardless of
-        // how far into the month "today" happens to be.
-        var okPercent = Math.Min(30m, 90m / ratio);
-        var okSpent = limit * okPercent / 100m;
-
-        // Attention: fixed 85% of cap -- triggers BudgetState.Attention (>= 80%) regardless of
-        // day-of-month/projection.
-        var attentionSpent = limit * 0.85m;
-
-        // OK-but-projected-to-exceed: percentOfCap strictly between (dayOfMonth/daysInMonth)*100
-        // and 80%, so State stays Ok but the linear end-of-month projection exceeds 100%.
-        var lowerBoundPercent = 100m / ratio;
-        var projectedPercent = (lowerBoundPercent + 80m) / 2m;
-        var projectedSpent = limit * projectedPercent / 100m;
+        // On July 15, 200 × 31/15 stays under 1000 and 600 × 31/15 exceeds it.
+        // The 850 expense is already over the 80% Attention threshold.
+        const decimal okSpent = 200m;
+        const decimal attentionSpent = 850m;
+        const decimal projectedSpent = 600m;
 
         await using var db = CreateDbContext();
         var okCategory = NewCategory(userId, "OkCategory");
@@ -369,9 +346,9 @@ public class DashboardServiceTests
             NewBudget(userId, attentionCategory.Id, year, month, limit),
             NewBudget(userId, projectedCategory.Id, year, month, limit));
         db.Transactions.AddRange(
-            NewTransaction(userId, account.Id, midMonth, okSpent, TransactionType.Debit, categoryId: okCategory.Id),
-            NewTransaction(userId, account.Id, midMonth, attentionSpent, TransactionType.Debit, categoryId: attentionCategory.Id),
-            NewTransaction(userId, account.Id, midMonth, projectedSpent, TransactionType.Debit, categoryId: projectedCategory.Id));
+            NewTransaction(userId, account.Id, lastMicrosecond, okSpent, TransactionType.Debit, categoryId: okCategory.Id),
+            NewTransaction(userId, account.Id, lastMicrosecond, attentionSpent, TransactionType.Debit, categoryId: attentionCategory.Id),
+            NewTransaction(userId, account.Id, lastMicrosecond, projectedSpent, TransactionType.Debit, categoryId: projectedCategory.Id));
         await db.SaveChangesAsync();
 
         var result = await CreateService(db).GetAtRiskBudgetsAsync(userId, CancellationToken.None);
@@ -401,7 +378,7 @@ public class DashboardServiceTests
     public async Task GetUpcomingDueDatesAsync_RespectsSevenDayWindow_AndExcludesHiddenAccount()
     {
         var userId = Guid.NewGuid();
-        var today = DateTime.UtcNow.Date;
+        var today = new DateTime(2026, 7, 15, 0, 0, 0, DateTimeKind.Utc);
 
         await using var db = CreateDbContext();
         var connection = NewConnection(userId, "Test Bank");

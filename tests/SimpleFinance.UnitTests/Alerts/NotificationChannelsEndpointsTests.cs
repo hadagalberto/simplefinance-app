@@ -119,6 +119,8 @@ public class NotificationChannelsEndpointsTests
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(body.GetProperty("sent").GetBoolean());
+        // Provider exceptions can include credentials or message contents and must stay private.
+        Assert.Equal("notification_send_failed", body.GetProperty("error").GetString());
     }
 
     private static async Task<(string AccessToken, Guid UserId)> SetupAndLoginAsync(HttpClient client)
@@ -172,7 +174,7 @@ internal sealed class NotificationChannelsApiFactory(bool configureFakes, bool s
                 ["Jwt:AccessTokenMinutes"] = "15",
                 ["Jwt:RefreshTokenDays"] = "30",
                 ["Cors:AllowedOrigin"] = "http://localhost:5173",
-                ["Totp:EncryptionKey"] = "IZS7xtbC5Uj4lmJzMPDBA7PWgzb5irgqIKSB9jnZnns=",
+                ["Totp:EncryptionKey"] = TestSecrets.TotpEncryptionKey,
             });
         });
 

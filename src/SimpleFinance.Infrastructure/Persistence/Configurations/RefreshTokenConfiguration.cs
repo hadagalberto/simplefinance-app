@@ -11,6 +11,7 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
         builder.ToTable("RefreshTokens");
 
         builder.HasKey(rt => rt.Id);
+        builder.Property(rt => rt.RevokedAt).IsConcurrencyToken();
 
         // SHA-256 hex digest is always 64 chars; a hash must never collide across rows.
         builder.Property(rt => rt.TokenHash)

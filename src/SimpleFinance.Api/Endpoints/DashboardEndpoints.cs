@@ -34,6 +34,7 @@ public static class DashboardEndpoints
         DateTime? dateFrom,
         DateTime? dateTo,
         DashboardService dashboardService,
+        HttpRequest request,
         ClaimsPrincipal principal,
         CancellationToken ct)
     {
@@ -48,7 +49,8 @@ public static class DashboardEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
-        var result = await dashboardService.GetSummaryAsync(userId.Value, dateFrom.Value, dateTo.Value, ct);
+        var result = await dashboardService.GetSummaryAsync(
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
         return Results.Ok(result);
     }
 
@@ -56,6 +58,7 @@ public static class DashboardEndpoints
         DateTime? dateFrom,
         DateTime? dateTo,
         DashboardService dashboardService,
+        HttpRequest request,
         ClaimsPrincipal principal,
         CancellationToken ct)
     {
@@ -70,7 +73,8 @@ public static class DashboardEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
-        var result = await dashboardService.GetSpendingByCategoryAsync(userId.Value, dateFrom.Value, dateTo.Value, ct);
+        var result = await dashboardService.GetSpendingByCategoryAsync(
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
         return Results.Ok(result);
     }
 

@@ -29,12 +29,56 @@ function brl(text: string): RegExp {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+test('connection failure tells the owner to check the server credentials', async ({ appPage }) => {
+  await appPage.route('**/api/pluggy/connect-token', (route) => route.fulfill({
+    status: 503,
+    json: { error: 'pluggy_credentials' },
+  }))
+  await appPage.goto('/settings/connections')
+  await appPage.getByRole('button', { name: 'Conectar uma instituição' }).click()
+
+  // Missing server credentials require an operator action before retrying the connection.
+  await expect(appPage.getByText('Verifique as credenciais da Pluggy na configuração do servidor.')).toBeVisible()
+})
+
+test('the CSV export downloads the seeded data using the app origin', async ({ appPage }) => {
+  await appPage.goto('/transactions')
+  const downloading = appPage.waitForEvent('download', { timeout: 15_000 })
+  await appPage.getByRole('button', { name: 'Exportar CSV', exact: true }).click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('transactions.csv')
+  // The synthetic SQL fixture inserts this description on 29 February 2024.
+  expect(readFileSync(await download.path(), 'utf8')).toContain('E2E Leap Day')
+})
+
+test('the assistant receives SSE from the app origin', async ({ appPage }) => {
+  const message = 'Confira o cenário sintético.'
+  const responseText = 'Resultado sintético do assistente.'
+  // An SSE message ends with a blank line. Fulfill on the first-party app route
+  // so this test exercises the stream parser without calling any AI provider.
+  await appPage.route('**/api/ai/chat', (route) => route.fulfill({
+    contentType: 'text/event-stream',
+    body: `event: error\ndata: ${JSON.stringify({ text: responseText })}\n\n`,
+  }))
+  await appPage.goto('/assistente')
+  await appPage.getByPlaceholder('Pergunte algo sobre suas finanças…').fill(message)
+  await appPage.getByPlaceholder('Pergunte algo sobre suas finanças…').press('Enter')
+  await expect(appPage.getByText(responseText, { exact: true })).toBeVisible()
+})
+
 /** The text of the description cell (second column) of the first body row. */
 async function firstRowDescription(page: Page): Promise<string> {
   return (await page.locator('tbody tr').first().locator('td').nth(1).innerText()).trim()
 }
 
 test.describe('transactions', () => {
+  test('an inclusive one-day period shows a transaction posted after midnight', async ({ appPage: page }) => {
+    // seed.sql places one debit just before midnight on leap day and another at midnight on March 1.
+    await page.goto('/transactions?dateFrom=2024-02-29&dateTo=2024-02-29')
+    await expect(page.getByRole('cell', { name: 'E2E Leap Day', exact: true })).toBeVisible()
+    await expect(page.getByRole('cell', { name: 'E2E Next Day', exact: true })).toHaveCount(0)
+  })
+
   test('pager, search filter and detail sheet', async ({ appPage: page }) => {
     await page.goto('/transactions')
     const rows = page.locator('tbody tr')

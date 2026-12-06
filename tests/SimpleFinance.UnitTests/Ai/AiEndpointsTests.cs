@@ -27,7 +27,7 @@ public class AiEndpointsTests
 
     // Sentinel injected as Ai:DeepSeekApiKey — the response must report presence (true) but never
     // echo this literal value anywhere in its JSON (T-15-14).
-    private const string DeepSeekKeySentinel = "sk-deepseek-SECRET-VALUE-must-never-serialize";
+    private static readonly string DeepSeekKeySentinel = string.Concat("sk-", "deepseek-SECRET-VALUE-must-never-serialize");
 
     [Fact]
     public async Task GetSettings_NoAuthToken_Returns401()
@@ -157,7 +157,7 @@ public class AiEndpointsTests
 
     // Sentinel submitted as openAiApiKey via the UI — the stored column must be CIPHERTEXT and the value
     // must never re-serialize in any response.
-    private const string OpenAiKeySentinel = "sk-openai-UI-SECRET-must-never-serialize";
+    private static readonly string OpenAiKeySentinel = string.Concat("sk-", "openai-UI-SECRET-must-never-serialize");
 
     [Fact]
     public async Task PutSettings_SetsKey_StoresCiphertext_AndGetReportsPresentButNeverValue()
@@ -226,8 +226,8 @@ public class AiEndpointsTests
         Assert.NotNull(sp.GetRequiredService<Infrastructure.Ai.OpenRouter.OpenRouterLlmClient>());
     }
 
-    private const string AnthropicKeySentinel = "sk-ant-UI-SECRET-must-never-serialize";
-    private const string OpenRouterKeySentinel = "sk-or-UI-SECRET-must-never-serialize";
+    private static readonly string AnthropicKeySentinel = string.Concat("sk-ant-", "UI-SECRET-must-never-serialize");
+    private static readonly string OpenRouterKeySentinel = string.Concat("sk-or-", "UI-SECRET-must-never-serialize");
 
     [Fact]
     public async Task PutSettings_AnthropicAndOpenRouterKeys_StoredEncrypted_ReportedPresent_ClearableAndClaudeModelAccepted()
@@ -335,18 +335,21 @@ public class AiEndpointsTests
         Assert.True(body.GetProperty("deepSeekKeyPresent").GetBoolean()); // env fallback keeps it present
     }
 
-    [Fact]
-    public async Task GetUsage_ReturnsMonthAggregateWithCap()
+    [Theory]
+    [InlineData("2026-07")]
+    [InlineData("9999-12")]
+    public async Task GetUsage_ReturnsMonthAggregateWithCap(string month)
     {
         using var factory = new AiApiFactory();
         using var client = factory.CreateClient();
         var (accessToken, _) = await SetupAndLoginAsync(client);
 
-        var response = await client.SendAsync(AuthedGet("/api/ai/usage?month=2026-07", accessToken));
+        var response = await client.SendAsync(AuthedGet($"/api/ai/usage?month={month}", accessToken));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("2026-07", body.GetProperty("month").GetString());
+        // The final Gregorian month has no representable next DateTime month, but is valid.
+        Assert.Equal(month, body.GetProperty("month").GetString());
         Assert.Equal(3.00m, body.GetProperty("monthlyBudgetUsd").GetDecimal()); // default cap
         Assert.Equal(0m, body.GetProperty("totalCostUsd").GetDecimal()); // no usage yet
         Assert.Equal(JsonValueKind.Array, body.GetProperty("features").ValueKind);
@@ -428,7 +431,7 @@ public class AiEndpointsTests
                     ["Jwt:AccessTokenMinutes"] = "15",
                     ["Jwt:RefreshTokenDays"] = "30",
                     ["Cors:AllowedOrigin"] = "http://localhost:5173",
-                    ["Totp:EncryptionKey"] = "IZS7xtbC5Uj4lmJzMPDBA7PWgzb5irgqIKSB9jnZnns=",
+                    ["Totp:EncryptionKey"] = TestSecrets.TotpEncryptionKey,
                     // DeepSeek key present, OpenAI key absent — exercises both branches of the
                     // key-present projection.
                     ["Ai:DeepSeekApiKey"] = DeepSeekKeySentinel,

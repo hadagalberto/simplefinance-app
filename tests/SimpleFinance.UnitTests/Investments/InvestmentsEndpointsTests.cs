@@ -12,13 +12,7 @@ using SimpleFinance.Infrastructure.Persistence;
 namespace SimpleFinance.UnitTests.Investments;
 
 /// <summary>
-/// INV-01/INV-02: GET /api/investments and GET /api/investments/summary HTTP-layer tests --
-/// auth/response-shape concerns. Mirrors DashboardEndpointsTests.cs's minimal WebApplicationFactory
-/// + EF InMemory pattern for auth/user data, but InvestmentsService (unlike DashboardService)
-/// always reaches InvestmentQueries -- even on the empty-state 200 path -- so this factory ALSO
-/// points ConnectionStrings:Default at the same real local Postgres (127.0.0.1:5433) used by
-/// InvestmentQueriesTests.cs/InvestmentsServiceTests.cs. Requires `docker compose up postgres -d`
-/// running locally first.
+/// Exercises the production PostgreSQL queries against the isolated in-memory database.
 /// </summary>
 public class InvestmentsEndpointsTests
 {
@@ -89,18 +83,11 @@ public class InvestmentsEndpointsTests
 }
 
 /// <summary>
-/// Boots the real SimpleFinance.Api host against an isolated EF Core InMemory database for
-/// auth/user data (mirrors DashboardApiFactory's pattern), but also sets ConnectionStrings:Default
-/// to a real local Postgres so Reporting's IDbConnectionFactory (real-Postgres-only) can serve
-/// InvestmentQueries for the 200-path tests above.
+/// Exercises the production PostgreSQL queries against the isolated in-memory database.
 /// </summary>
 internal sealed class InvestmentsApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _databaseName = Guid.NewGuid().ToString("N");
-
-    private static string GetReportingConnectionString() =>
-        Environment.GetEnvironmentVariable("ConnectionStrings__Test")
-        ?? "Host=localhost;Port=5433;Database=simplefinance;Username=simplefinance;Password=changeme";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -114,8 +101,8 @@ internal sealed class InvestmentsApiFactory : WebApplicationFactory<Program>
                 ["Jwt:AccessTokenMinutes"] = "15",
                 ["Jwt:RefreshTokenDays"] = "30",
                 ["Cors:AllowedOrigin"] = "http://localhost:5173",
-                ["Totp:EncryptionKey"] = "IZS7xtbC5Uj4lmJzMPDBA7PWgzb5irgqIKSB9jnZnns=",
-                ["ConnectionStrings:Default"] = GetReportingConnectionString(),
+                ["Totp:EncryptionKey"] = TestSecrets.TotpEncryptionKey,
+                ["ConnectionStrings:Default"] = TestDatabase.ConnectionString,
             });
         });
 

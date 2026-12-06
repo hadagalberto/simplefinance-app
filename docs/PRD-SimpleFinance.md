@@ -1,6 +1,8 @@
 # PRD — SimpleFinance
 _v0.1 · 2026-07-09 · rascunho gerado com prd-wizard_
 
+> Este PRD registra os requisitos e o planejamento original. Consulte o [README](../README.md) para configuração atual e [Arquitetura](ARCHITECTURE.md) para localizar o código.
+
 Sistema pessoal de finanças que conecta às contas bancárias, cartões e investimentos do usuário via **Pluggy (Open Finance Brasil)**, consolida tudo numa visão única e ajuda a entender gastos, seguir orçamento e acompanhar patrimônio. **Uso estritamente pessoal, um único usuário, auto-hospedado.**
 
 ---
@@ -14,7 +16,7 @@ SimpleFinance
 O SimpleFinance é um app web pessoal de finanças que se conecta às instituições financeiras do usuário através da API da Pluggy (agregador de Open Finance Brasil). Ele importa automaticamente contas, cartões de crédito, extratos e investimentos, categoriza as transações (usando a categoria da Pluggy + regras do próprio usuário), e apresenta dashboard consolidado, orçamento por categoria, detecção de assinaturas recorrentes, metas de economia, relatórios e alertas. Não há entrada manual de transações — a fonte de verdade é o que os bancos retornam via Pluggy — mas o usuário pode **recategorizar** e criar **regras**.
 
 ### 1.3 Stack (em bullets)
-- **Backend:** .NET 10 (ASP.NET Core, Minimal API/Controllers)
+- **Backend:** .NET 10 (ASP.NET Core Minimal APIs)
 - **Frontend:** React + Vite + TypeScript
 - **Banco:** PostgreSQL
 - **ORM:** EF Core (CRUD/domínio) + Dapper (relatórios/consultas agregadas)
@@ -22,7 +24,7 @@ O SimpleFinance é um app web pessoal de finanças que se conecta às instituiç
 - **Jobs agendados:** Hangfire (sync diário, snapshots de patrimônio, detecção de recorrentes)
 - **Arquitetura:** monólito modular por domínio (API / Application / Domain / Infrastructure), **single-user** (sem multi-tenant)
 - **Deploy:** Docker Compose em VPS (api + front + postgres)
-- **Auth:** usuário único, senha (hash Argon2/BCrypt) + 2FA TOTP, sessão JWT
+- **Auth:** usuário único, senha com Argon2id, 2FA TOTP, JWT de acesso e refresh token opaco
 - **Notificações:** Telegram Bot (principal) + e-mail SMTP (opcional)
 
 ## 2. Objetivo & métricas de sucesso
@@ -115,7 +117,7 @@ No primeiro start, se não existir usuário, o sistema exibe tela de setup para 
 Aceite: só é possível criar 1 usuário; segunda tentativa retorna 409/redireciona pro login.
 
 RF-AUTH-002 — Login
-Login com e-mail + senha. Senha verificada contra hash (Argon2id ou BCrypt). Emite JWT (access + refresh).
+Login com e-mail + senha. Senha verificada com Argon2id. Emite JWT de acesso e refresh token opaco após a autenticação completa.
 
 RF-AUTH-003 — 2FA TOTP
 Após ativar, o login exige código TOTP (6 dígitos, janela 30s) de um app autenticador. Ativação gera secret + QR code + códigos de recuperação (8 códigos de uso único).
@@ -129,7 +131,7 @@ Usuário pode trocar a senha informando a atual + nova. Invalida sessões existe
 
 ### 6.2 Integração Pluggy — Conexões
 RF-PLG-001 — Credenciais e API Key
-O backend guarda `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET` via variáveis de ambiente. Antes de cada operação, obtém/renova o **API Key** da Pluggy (`POST /auth`, válido ~2h) e o cacheia.
+O backend lê `Pluggy__ClientId` e `Pluggy__ClientSecret`. Obtém a chave de API da Pluggy (`POST /auth`) e a mantém em cache com renovação antes da expiração.
 Aceite: chamadas à API Pluggy usam API Key válido; renova automaticamente ao expirar.
 
 RF-PLG-002 — Connect Token
@@ -157,11 +159,11 @@ RF-PLG-006 — Remover conexão
 Remover uma conexão: chama `DELETE /items/{id}` na Pluggy e faz soft delete local das contas/transações/investimentos vinculados (ou marca como arquivados). Pede confirmação.
 
 RF-PLG-007 — Sandbox first
-No MVP, o sistema funciona em ambiente **sandbox** da Pluggy por padrão, com flag de ambiente (`PLUGGY_ENV=sandbox|production`). Conectores sandbox permitem testar todo o fluxo sem custo/dados reais.
+O widget inclui conectores sandbox. `Pluggy__Environment` tem padrão `sandbox`. O cliente usa o mesmo host da Pluggy para ambos os tipos de conector.
 
 ### 6.3 Sincronização
 RF-SYNC-001 — Webhook receiver
-Endpoint público `POST /api/webhooks/pluggy` recebe eventos: `item/created`, `item/updated`, `item/error`, `transactions/created`, `transactions/updated`, `transactions/deleted`, `connector/status_updated`. Valida a origem (segredo/assinatura configurada na Pluggy). Persiste o evento bruto em `WebhookEvent` e enfileira o processamento.
+Endpoint público `POST /api/webhooks/pluggy` valida a origem com o cabeçalho de segredo compartilhado e a lista de IPs configurada. Persiste o evento bruto em `WebhookEvent` e enfileira o processamento.
 Aceite: ao receber `item/updated`, o sistema busca dados novos daquele item e atualiza contas/transações/investimentos.
 
 RF-SYNC-002 — Job diário
@@ -368,17 +370,17 @@ Exportar dump lógico dos dados (JSON/CSV) e instrução de backup do Postgres. 
 - Relatórios agregados (Dapper) < 1s para 2 anos de dados.
 
 ### 7.2 Segurança
-- Senha com hash Argon2id (ou BCrypt cost ≥ 12).
-- 2FA TOTP obrigatório após ativação; secrets e códigos de recuperação criptografados em repouso.
-- Credenciais Pluggy (`CLIENT_ID/SECRET`) e tokens (Telegram/SMTP) **só em variáveis de ambiente / secrets**, nunca no banco em texto puro.
+- Senha com hash Argon2id.
+- 2FA TOTP obrigatório após ativação. O segredo é criptografado e os códigos de recuperação são armazenados como hashes.
+- Credenciais Pluggy (`Pluggy__ClientId`, `Pluggy__ClientSecret`) e credenciais Telegram/SMTP ficam na configuração do servidor.
 - **O SimpleFinance nunca armazena credenciais bancárias** — elas ficam na Pluggy via Connect Widget.
-- Webhook valida assinatura/segredo; endpoint idempotente.
+- Webhook valida o segredo compartilhado. O endpoint é idempotente por ID de evento.
 - JWT com expiração curta + refresh rotativo.
-- HTTPS obrigatório (reverse proxy/Traefik/Caddy com TLS).
+- HTTPS no proxy de produção.
 - Rate limit no login e no webhook.
 
 ### 7.3 Privacidade
-- Dados financeiros ficam no Postgres do próprio usuário. Nenhum envio a terceiros além da própria Pluggy (que é o agregador de origem).
+- Dados financeiros ficam no PostgreSQL do usuário. A Pluggy viabiliza a importação. Quando habilitados, os canais de alerta e a camada de IA também usam serviços externos.
 - Sem telemetria/analytics externos.
 
 ### 7.4 Responsividade
@@ -391,7 +393,7 @@ Exportar dump lógico dos dados (JSON/CSV) e instrução de backup do Postgres. 
 - Backup do Postgres documentado (volume + `pg_dump` agendado opcional).
 
 ### 7.6 Observabilidade
-- Healthcheck (`/health`) para api e conexão com Postgres/Pluggy.
+- Healthcheck (`/health`) para a API e a conexão com PostgreSQL.
 - Log de cada sync e webhook.
 
 ### 7.7 Restrição de custo (Pluggy)
@@ -709,64 +711,73 @@ Notifications
 Settings
 ```
 
-### 12.4 API (REST) — endpoints de exemplo
-```
+### 12.4 API (REST) — rotas selecionadas
+
+Os segmentos entre chaves representam parâmetros. As rotas autenticadas usam o JWT de acesso.
+
+```text
 # Auth
 POST   /api/auth/setup                 # cria usuário único (1x)
 POST   /api/auth/login
-POST   /api/auth/2fa/verify
 POST   /api/auth/2fa/enable
+POST   /api/auth/2fa/activate
+POST   /api/auth/2fa/verify
 POST   /api/auth/refresh
+POST   /api/auth/logout
 POST   /api/auth/change-password
 
 # Pluggy / Conexões
 POST   /api/pluggy/connect-token       # gera connect token p/ o widget
 GET    /api/connections
-POST   /api/connections                # registra item após widget (itemId)
+POST   /api/connections                # registra item após widget (pluggyItemId)
 POST   /api/connections/{id}/sync
 POST   /api/connections/{id}/reconnect-token
-DELETE /api/connections/{id}
+DELETE /api/connections/{id}           # corpo JSON com confirm igual a true
 POST   /api/webhooks/pluggy            # receiver (público, validado)
 
 # Contas
 GET    /api/accounts
-PATCH  /api/accounts/{id}              # ocultar/mostrar
+PATCH  /api/accounts/{id}/hide
 
 # Transações
-GET    /api/transactions               # filtros: from,to,accountId,categoryId,type,q,status,min,max
+GET    /api/transactions               # filtros: dateFrom, dateTo, accountId, categoryId, type, search, status, amountMin, amountMax
 GET    /api/transactions/{id}
-PATCH  /api/transactions/{id}          # categoria, notas, ocultar, isTransfer
-POST   /api/transactions/recategorize  # em massa por regra/critério
+PATCH  /api/transactions/{id}/category
+PATCH  /api/transactions/{id}/note
+PATCH  /api/transactions/{id}/hide
+PATCH  /api/transactions/{id}/transfer
+POST   /api/transactions/{id}/apply-similar
 
 # Categorias & Regras
 GET    /api/categories
 POST   /api/categories
 PUT    /api/categories/{id}
-GET    /api/rules
-POST   /api/rules
-PUT    /api/rules/{id}
-POST   /api/rules/{id}/apply           # aplica retroativo
+GET    /api/category-rules
+POST   /api/category-rules
+PUT    /api/category-rules/{id}
+POST   /api/category-rules/{id}/apply-now
 
 # Orçamento
-GET    /api/budgets?year=&month=
-PUT    /api/budgets                    # upsert por categoria/mês
+GET    /api/budgets                    # parâmetros opcionais year e month
+POST   /api/budgets                    # upsert por categoria/mês
 
 # Investimentos & Patrimônio
 GET    /api/investments
-GET    /api/networth                   # atual
-GET    /api/networth/history?range=
+GET    /api/networth/summary
+GET    /api/networth/evolution         # days aceita 30, 90 ou 365
 
 # Recorrentes / Metas
 GET    /api/recurring
-PATCH  /api/recurring/{id}
+PATCH  /api/recurring/{id}/subscription
+PATCH  /api/recurring/{id}/active
 GET    /api/goals
 POST   /api/goals
-PUT    /api/goals/{id}
+PATCH  /api/goals/{id}
 
 # Relatórios
 GET    /api/reports/spending-by-category
 GET    /api/reports/income-expense
-GET    /api/reports/export             # csv|xlsx
+GET    /api/export/reports/{reportType} # format aceita csv ou xlsx
 
 # Notificações
 GET    /api/notifications
@@ -781,10 +792,11 @@ FluentValidation em todos os commands/DTOs de entrada (regras, orçamentos, meta
 ### 12.6 Jobs (Hangfire)
 - `DailySyncJob` — sync de todas as conexões (2x/dia configurável)
 - `NetWorthSnapshotJob` — snapshot diário
-- `RecurringDetectionJob` — detecção de recorrentes (diário/semanal)
+- `RecurringDetectionJob` — detecção de recorrentes (semanal por padrão)
 - `AlertEvaluationJob` — avalia regras de alerta e dispara notificações
-- `PluggyApiKeyRefresh` — renova API key quando necessário
 - `WebhookProcessorJob` — processa eventos enfileirados
+
+O `PluggyApiKeyProvider` renova a chave da API sob demanda.
 
 ### 12.7 Cliente Pluggy (Infrastructure)
 `PluggyClient`: `/auth` (API key), `/connect_token`, `/items`, `/accounts`, `/transactions`, `/investments`, `DELETE /items/{id}`. Trata paginação, retry/backoff, renovação de API key, mapeamento para entidades de domínio.

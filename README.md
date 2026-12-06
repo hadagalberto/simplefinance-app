@@ -6,24 +6,36 @@ ajuda a entender os gastos, seguir um orçamento, acompanhar o patrimônio, dete
 recorrentes, bater metas e receber alertas. A fonte de verdade é o que os bancos retornam via
 Pluggy — não há lançamento manual de transações.
 
-Especificação completa e canônica: [`docs/PRD-SimpleFinance.md`](docs/PRD-SimpleFinance.md). A
-especificação da camada de IA está em [`docs/PRD-SimpleFinance-IA.md`](docs/PRD-SimpleFinance-IA.md).
+Os requisitos e as decisões de produto estão nos PRDs [do app](docs/PRD-SimpleFinance.md) e
+[da IA](docs/PRD-SimpleFinance-IA.md). O mapa da implementação está em [Arquitetura](docs/ARCHITECTURE.md).
 
 ## Stack
 
 - **Backend:** .NET 10 (ASP.NET Core), EF Core (domínio/CRUD) + Dapper (relatórios), Hangfire (jobs), PostgreSQL 17 + pgvector.
 - **Frontend:** React 19 + Vite + TypeScript, TanStack Query, ApexCharts, react-router 7, Bootstrap 5 (veja [Frontend](#frontend)).
-- **Deploy:** Docker Compose numa VPS, reverse proxy Caddy (HTTPS automático), migrations aplicadas automaticamente no start da API.
+- **Deploy:** Docker Compose, nginx no contêiner web e migrations aplicadas na inicialização da API.
 
 ## Primeiros passos
 
-1. `cp .env.example .env` e preencha os valores reais (veja os comentários em `.env.example`).
-2. `docker compose up -d` — a API aplica as migrations do EF ao iniciar.
-3. O frontend é servido na origem configurada em `Cors__AllowedOrigin` / `VITE_API_BASE_URL`.
+1. Copie [`.env.example`](.env.example) para `.env` na raiz. Defina a senha do PostgreSQL e use
+   o mesmo valor em `ConnectionStrings__Default`. Gere segredos distintos para `Jwt__SigningKey`
+   (pelo menos 32 bytes em UTF-8) e `Totp__EncryptionKey` (recomendado 32 bytes aleatórios em Base64).
+   Guarde a chave TOTP junto ao backup seguro. Ela também protege as chaves de IA gravadas pelo app.
+2. Suba os serviços do Compose padrão em segundo plano e habilite o build das imagens. A interface
+   fica em `http://localhost:5173`. A API fica em `http://localhost:5080` e informa o estado do
+   banco em `/health`. Abra a interface e crie a conta de administrador no primeiro acesso.
+3. Preencha `Pluggy__ClientId` e `Pluggy__ClientSecret` para conectar instituições. Configure o
+   webhook quando houver uma URL HTTPS pública para `/api/webhooks/pluggy`.
 
-Nunca faça commit do `.env` — ele está no `.gitignore`. Todos os segredos (client/secret da
-Pluggy, chave de assinatura do JWT, credenciais de Telegram/SMTP, chaves dos provedores de IA)
-ficam só em variáveis de ambiente, nunca no banco.
+Para o [Compose de produção](docker-compose.prod.yml), deixe `VITE_API_BASE_URL` vazio na
+compilação. O nginx do frontend encaminha `/api`, `/health` e `/hangfire` para a API. O
+proxy HTTPS da VPS aponta para a porta de loopback 1360. Use `Cors__AllowedOrigin` para indicar
+a origem exata do frontend quando a API for publicada numa origem separada. O Compose local
+usa a origem padrão `http://localhost:5173` do app.
+
+O Compose usa o `.env` para interpolar os campos dos manifestos. Para personalizar as opções
+de IA, Telegram/SMTP ou outras configurações avançadas via ambiente, encaminhe as variáveis
+explicitamente ao serviço `api` no deploy. Mantenha o `.env` fora do controle de versão.
 
 ## Frontend
 
@@ -42,7 +54,7 @@ O cliente web fica em `frontend/`.
 ### Verificador de licença
 
 ```bash
-node scripts/check-theme-free.mjs [--json] [--similarity-threshold N]
+node scripts/check-theme-free.mjs --json --similarity-threshold 0.4
 ```
 
 Compara todos os arquivos em `frontend/` (ignorando `node_modules`, `dist` e `.vite`) com o kit
@@ -51,10 +63,9 @@ e reporta três coisas:
 - **Arquivos idênticos:** mesmos bytes (sha256), qualquer que seja o nome ou o caminho.
 - **Strings do fornecedor:** nomes do fornecedor e do produto do kit em qualquer lugar do frontend.
 - **Quase-cópias:** depois de remover comentários, imports e linhas curtas, um arquivo falha
-  quando pelo menos 40 % das suas linhas aparecem num único arquivo do kit (limite padrão `0.4`,
-  ajustável com `--similarity-threshold`). Arquivos `.json` são comparados por sequências
-  ordenadas de 5 linhas, porque suas linhas de chave/valor não têm como ser reescritas. Lockfiles
-  ficam de fora.
+  quando a proporção de unidades compartilhadas com um único arquivo do kit alcança o limite
+  (padrão `0.4`, ajustável com `--similarity-threshold`). Arquivos `.json` usam sequências
+  ordenadas de cinco linhas. Lockfiles ficam fora da análise de similaridade.
 
 Códigos de saída: `0` limpo, `1` algo encontrado, `2` kit ausente ou erro de uso.
 
@@ -68,52 +79,14 @@ os mantenedores rodam antes de cada release.
 O subconjunto contém só os ícones que o código usa. Depois de adicionar ou renomear um ícone, rode:
 
 ```bash
-node scripts/build-icon-subset.mjs           # regenera o subconjunto; depois faça commit
-node scripts/build-icon-subset.mjs --check   # o gate: sai com 1 quando o subconjunto está desatualizado
-```
-
-### Testes end-to-end
-
-Pré-requisitos: Docker e o Chromium do Playwright, instalado uma vez:
-
-```bash
-npx --prefix frontend playwright install chromium
-```
-
-Rodar a suíte inteira:
-
-```bash
-npm --prefix frontend run e2e
-```
-
-- Recria o projeto compose descartável `sfverify` com `down -v`, reconstrói as imagens a partir
-  da sua working tree, cria o usuário pela tela de primeiro acesso e popula dados sintéticos. Os
-  projetos rodam em ordem: `setup`, `app` e depois `security` (troca de senha e 2FA, por último
-  porque alteram o único usuário).
-- O Chromium roda com a interface em inglês e a página em pt-BR, de propósito: os campos de valor
-  precisam aceitar `1234,56` mesmo num navegador que usa ponto decimal.
-- O `sfverify` usa as mesmas portas da stack padrão (5433, 5080, 5173), então pare a sua stack
-  antes. O script se recusa a rodar com ela no ar e nunca mexe nela nem nos dados dela.
-- As credenciais são geradas a cada execução e nunca armazenadas. Relatórios e traces vão para a
-  pasta `.e2e-out/` (no `.gitignore`) na raiz do repositório.
-- Para derrubar a stack descartável: `npm --prefix frontend run e2e:stack -- down`.
-
-### Gates
-
-Rode a partir da raiz do repositório antes de um release:
-
-```bash
-npm --prefix frontend run build
-npm --prefix frontend run lint        # 0 erros
-npm --prefix frontend run typecheck
-node --test scripts/*.test.mjs
-node scripts/check-style-coverage.mjs
-node scripts/check-style-contrast.mjs
-node scripts/check-reachable.mjs
+node scripts/build-icon-subset.mjs
 node scripts/build-icon-subset.mjs --check
-node scripts/check-theme-free.mjs     # mantenedores, com a cópia local do kit
-npm --prefix frontend run e2e
 ```
+
+## Testes automatizados
+
+O guia de [contribuição](CONTRIBUTING.md) reúne instalação, build, lint, type check e testes.
+A suíte usa dados sintéticos, PGlite com pgvector e Chromium headless.
 
 ---
 
@@ -126,23 +99,27 @@ acima do orçamento (degradar com elegância é uma regra fixa, não um caminho 
 
 ### Variáveis de ambiente (só no servidor)
 
-Só as **chaves** dos provedores (DeepSeek, OpenAI, Anthropic, OpenRouter) e as **expressões cron** dos jobs são variáveis de ambiente.
-Todo o resto que ajusta o comportamento da IA (teto de gasto, limiar de aplicação automática,
-nomes de modelo por recurso, flags de ativação) fica em `UserSettings` (banco) e é editado na tela
-**Configurações → IA** — não no ambiente.
+O servidor aceita chaves de API e expressões cron via variáveis de ambiente. As URLs dos
+provedores, o modelo de embeddings e a tabela de preços também são configurações do servidor.
+O teto de gasto, o limiar de aplicação automática, os modelos de chat e as flags por recurso
+ficam em `UserSettings` e são editados em **Configurações → IA**.
+
+Os horários dos jobs recorrentes usam UTC. [Padrão de fuso do Hangfire](https://github.com/HangfireIO/Hangfire/blob/main/src/Hangfire.Core/RecurringJobOptions.cs).
 
 | Variável | Para quê | Observações |
 |----------|----------|-------------|
 | `Ai__DeepSeekApiKey` | Chave bearer da DeepSeek (chat / completions / raciocínio) | Só no servidor. Nunca gravada no banco, nunca retornada pela API (o endpoint de configurações só informa se a chave *existe*). Sem a chave ⇒ degrada como numa queda (sem IA na nuvem). |
-| `Ai__OpenAiApiKey` | Chave bearer da OpenAI (embeddings, `text-embedding-3-small`, 1536 dims) | Mesmo tratamento acima. |
+| `Ai__OpenAiApiKey` | Chave bearer da OpenAI (embeddings) | Opcional. |
 | `Ai__AnthropicApiKey` | Chave da Anthropic (Claude) — usada quando o modelo começa com `claude-` | Mesmo tratamento acima. Opcional. |
 | `Ai__OpenRouterApiKey` | Chave bearer do OpenRouter — usada quando o modelo é um slug `fornecedor/modelo` | Mesmo tratamento acima. Opcional. |
-| `Ai__EmbeddingCronExpression` | Backstop noturno de embeddings | Padrão `0 3 * * *` (03:00 no horário do servidor). |
+| `Ai__EmbeddingCronExpression` | Backstop noturno de embeddings | Padrão `0 3 * * *` (03:00 UTC). |
 | `Ai__CategorizationCronExpression` | Backstop noturno de categorização | Padrão `30 3 * * *` (depois dos embeddings). |
 | `Ai__AnomalyCronExpression` | Detecção noturna de anomalias | Padrão `0 4 * * *`. |
 | `Ai__InsightCronExpression` | Detecção diária de insights + redação | Padrão `30 4 * * *`. |
 | `Ai__ForecastCronExpression` | Previsão diária do mês corrente | Padrão `0 5 * * *`. |
-| `Ai__MonthlySummaryCronExpression` | Resumo mensal no dia 1 (a única chamada premium do mês) | Padrão `0 5 1 * *`. |
+| `Ai__MonthlySummaryCronExpression` | Resumo mensal no dia 1 | Padrão `0 5 1 * *`. |
+| `Ai__OpenAiEmbeddingModel` | Modelo de embeddings | Padrão `text-embedding-3-small`. O índice atual usa vetores de 1536 dimensões. |
+| `Ai__DeepSeek__BaseUrl`, `Ai__OpenAi__BaseUrl`, `Ai__Anthropic__BaseUrl`, `Ai__OpenRouter__BaseUrl` | URLs dos provedores | Padrões em [`appsettings.json`](src/SimpleFinance.Api/appsettings.json). Mantenha a barra final nas URLs da OpenAI e do OpenRouter. |
 
 > O sublinhado duplo (`Ai__DeepSeekApiKey`) é o aninhamento de configuração do ASP.NET — ele
 > mapeia para a chave `Ai:DeepSeekApiKey` (`AiOptions`).
@@ -151,23 +128,24 @@ Todas as quatro chaves também podem ser definidas em **Configurações → IA**
 é guardado criptografado no banco e tem prioridade sobre a variável de ambiente ("Limpar" volta
 para a variável de ambiente). A API nunca devolve o valor — só se a chave existe.
 
-A **tabela de preços** em USD por 1M de tokens (`Ai:Pricing`) é indexada pelo *nome* do modelo em
-`appsettings.json`, então uma mudança de preço é edição de configuração, nunca um redeploy.
+A **tabela de preços** em USD por milhão de tokens (`Ai:Pricing`) é indexada pelo nome do modelo
+em `appsettings.json`. Aplique mudanças no arquivo ou no ambiente da API e reinicie o serviço.
 
 ### Provedores de chat (DeepSeek, Anthropic, OpenRouter)
 
-Não existe uma configuração separada de "provedor": ele é escolhido **pelo nome do modelo** digitado
-em **Configurações → IA** (`AiChatModel` / `AiSummaryModel`):
+O roteador escolhe o provedor pelo **nome do modelo** digitado em **Configurações → IA**
+(`AiChatModel` / `AiSummaryModel`). A tabela mostra exemplos de roteamento. Confirme no
+provedor que o modelo está disponível para a sua conta.
 
 | Nome do modelo | Provedor | Exemplo |
 |----------------|----------|---------|
-| começa com `claude-` | Anthropic (SDK oficial em C#) | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` |
-| contém `/` (slug `fornecedor/modelo`) | OpenRouter (API compatível com OpenAI) | `openai/gpt-5`, `anthropic/claude-sonnet-5-5` |
+| contém `/` (slug `fornecedor/modelo`) | OpenRouter (API compatível com OpenAI) | `openai/gpt-5` |
+| começa com `claude-` | Anthropic (SDK oficial em C#) | `claude-sonnet-5-5` |
 | qualquer outro | DeepSeek | `deepseek-chat`, `deepseek-reasoner` |
 
-Os embeddings continuam sempre na OpenAI. Todos os provedores passam pelo mesmo caminho
-**redigir → checar orçamento → enviar → registrar uso**, e qualquer falha (chave ausente, erro do
-provedor, recusa do Claude) cai no fallback determinístico de cada recurso.
+Os embeddings usam a OpenAI. As chamadas seguem as proteções de redação, orçamento e registro
+de uso. Em caso de indisponibilidade, o assistente informa a falha e os jobs que produzem
+narrativas podem manter os resultados determinísticos.
 
 > **Custo de modelos sem linha de preço.** Um modelo que não está em `Ai:Pricing` é registrado com
 > custo estimado **0** — ou seja, ele **não conta para o teto mensal**. Os modelos Claude
@@ -180,17 +158,16 @@ provedor, recusa do Claude) cai no fallback determinístico de cada recurso.
 A camada foi feita para ficar barata por padrão (teto padrão de **US$ 3,00 / mês**):
 
 - **`deepseek-chat` é o modelo barato padrão** para categorização, assistente e redação de insights/previsão.
-- **`deepseek-reasoner` (o modelo caro) é usado SÓ no resumo mensal do dia 1** — exatamente uma chamada premium por mês.
+- **`deepseek-reasoner` é o padrão do resumo mensal**. O job tenta gerar a narrativa quando ainda não há resumo do mês.
 - **Embedding em lote noturno** — as transações são vetorizadas num job em lote fora do horário de pico (≤100 por execução), não a cada requisição.
 - **Cache de embeddings** — reprocessar um texto idêntico é acerto de cache (por hash), então não custa nada.
-- **Kill-switch do teto mensal** — `AiMonthlyBudgetUsd = 0` ⇒ **zero chamadas à nuvem**. Ao passar
-  do teto, todas as chamadas à nuvem ficam bloqueadas até o fim do mês, **uma única** notificação
-  é disparada, e o contador zera no dia 1. Acima do orçamento, cada recurso cai para o caminho
-  determinístico (texto padrão, sem narrativa, resultados em cache) — nada quebra.
+- **Teto mensal** — `AiMonthlyBudgetUsd = 0` desativa as chamadas à nuvem. O guard usa o custo
+  estimado registrado no mês UTC e bloqueia novas chamadas ao atingir o teto. Chamadas em
+  andamento e modelos sem preço configurado afetam a precisão em relação à fatura do provedor.
 
 ### Garantias de privacidade
 
-- **O `PiiRedactor` remove dados pessoais antes de qualquer texto sair da VPS** para um LLM ou
+- **O `PiiRedactor` mascara padrões identificáveis** no texto enviado para um LLM ou
   endpoint de embeddings: CNPJ (14), CPF (11), números de cartão (confirmados por Luhn),
   tokens/UUIDs/hex longos (IDs de item e connect tokens da Pluggy) e sequências soltas de 6+
   dígitos de conta/agência. Os padrões são aplicados numa ordem proposital (CNPJ → CPF → cartão →
@@ -210,14 +187,6 @@ Todas as flags ficam em `UserSettings` (banco), editadas em **Configurações �
 
 Todas começam em `false` — uma instalação nova roda com a IA desligada até você ativar.
 
-### Descontinuação de modelos (só configuração)
-
-A DeepSeek está descontinuando `deepseek-chat` / `deepseek-reasoner` em favor de
-`deepseek-v4-flash` (~2026-07-24). Como os nomes dos modelos ficam em `UserSettings`
-(`AiChatModel`, `AiSummaryModel`) e a tabela de preços é indexada por nome na configuração, migrar
-é **só uma mudança de configuração em Configurações → IA mais uma linha de preço no `appsettings` —
-sem mudar código e sem redeploy.**
-
 ### Limiares ajustáveis (mapa)
 
 Todo padrão ajustável está centralizado numa classe nomeada, com um comentário convidando a
@@ -235,15 +204,6 @@ recompile, ou via `UserSettings` onde indicado).
 | Pisos de anomalia | janela de duplicata `24h` / piso `R$20` / crítico `R$500`; aumento de assinatura `15%`/`50%`; salto de categoria `50%`/`R$200`/base `R$50`; histórico `12 meses` | `SimpleFinance.Infrastructure/Ai/Insights/AnomalyThresholds.cs` | Base contra falsos positivos na detecção de anomalias. |
 | Pisos de qualificação de insights | variação de gasto `25%`/`R$50`/base `R$50`, alerta `50%`; risco de orçamento `80%`; tendência `10%`/`3 pts`; aumento de assinatura `15%`/`50%`; novo estabelecimento `R$100`; máx. `5` por execução | `SimpleFinance.Infrastructure/Ai/Insights/InsightThresholds.cs` | Pisos anti-ruído + limite de sinais por execução. |
 | Mistura / faixa da previsão | mistura `0.5`, faixa `±1σ`, piso `10%`, histórico `3–6 meses`, base `3 meses`, top `5` fatores | `SimpleFinance.Infrastructure/Ai/Forecast/ForecastThresholds.cs` | Mistura da projeção determinística + largura da faixa de variação. |
-
-### Solução de problemas
-
-- **`ConcurrentSyncTests.SerializedNonOverlappingSyncLogWindows` falha localmente.** É um problema
-  *conhecido e antigo* do ambiente de testes, sem relação com a IA e que não bloqueia nada: o teste
-  precisa de um Postgres real com autenticação por senha (advisory locks não funcionam no EF
-  InMemory), e um Postgres local configurado com SCRAM/sem senha recusa a conexão (erro SCRAM do
-  Npgsql). Aponte `ConnectionStrings__Test` para um Postgres com autenticação por senha (veja
-  `.env.example`) para rodá-lo.
 
 ## Licença
 

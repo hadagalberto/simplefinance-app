@@ -1,3 +1,5 @@
+import { API_BASE_URL } from './apiClient'
+
 /**
  * Authenticated blob-download helper shared by every export/download surface
  * in the app (Backup here in Plan 13-01; Reports + Transactions in Plan
@@ -14,9 +16,7 @@
  * is pure browser fetch/Blob/DOM plumbing any feature can call.
  */
 export async function downloadExport(path: string, accessToken: string, filename: string): Promise<void> {
-  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL as string
-
-  const response = await fetch(`${apiBaseUrl}${path}`, {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     credentials: 'include',
     headers: {
       Authorization: `Bearer ${accessToken}`,

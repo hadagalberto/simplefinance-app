@@ -10,32 +10,19 @@ using SimpleFinance.Infrastructure.Reports;
 namespace SimpleFinance.UnitTests.Reports;
 
 /// <summary>
-/// Postgres-backed integration tests for ReportsService (07-05) -- ReportsService depends on
-/// DashboardQueries/ReportQueries (Dapper, real-Postgres-only), so these run against a real
-/// local Postgres exactly like DashboardQueriesTests.cs/ReportQueriesTests.cs
-/// (127.0.0.1:5433, ConnectionStrings__Test env var else the docker-compose default). Requires
-/// `docker compose up postgres -d` running locally first.
-///
-/// Every test scopes its rows to a fresh Guid UserId, so tests can run against the same shared
-/// database without interfering with each other or requiring cleanup.
+/// Exercises the production PostgreSQL queries against the isolated in-memory database.
 /// </summary>
 public class ReportsServiceTests
 {
-    private static string GetConnectionString() =>
-        Environment.GetEnvironmentVariable("ConnectionStrings__Test")
-        ?? "Host=localhost;Port=5433;Database=simplefinance;Username=simplefinance;Password=changeme";
-
     private static SimpleFinanceDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<SimpleFinanceDbContext>()
-            .UseNpgsql(GetConnectionString(), vec => vec.UseVector())
-            .Options);
+        TestDatabase.CreateContext();
 
     private static ReportsService CreateService(SimpleFinanceDbContext db)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Default"] = GetConnectionString(),
+                ["ConnectionStrings:Default"] = TestDatabase.ConnectionString,
             })
             .Build();
 
@@ -221,14 +208,17 @@ public class ReportsServiceTests
         var userId = Guid.NewGuid();
         var year = 2026;
         var month = 6;
-        var monthDate = new DateTime(2026, 6, 15, 12, 0, 0, DateTimeKind.Utc);
+        var nextMonth = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
 
         await using var db = CreateDbContext();
         var account = NewAccount(userId, AccountType.Bank, balance: 1000m);
         var category = NewCategory(userId, "Groceries");
         db.Accounts.Add(account);
         db.Categories.Add(category);
-        db.Transactions.Add(NewTransaction(userId, account.Id, monthDate, amount: 150m, TransactionType.Debit, categoryId: category.Id));
+        // June includes its final PostgreSQL microsecond and ends before July midnight.
+        db.Transactions.AddRange(
+            NewTransaction(userId, account.Id, nextMonth.AddMicroseconds(-1), 150m, TransactionType.Debit, categoryId: category.Id),
+            NewTransaction(userId, account.Id, nextMonth, 300m, TransactionType.Debit, categoryId: category.Id));
         db.Budgets.AddRange(
             NewBudget(userId, category.Id, year, month, limitAmount: 200m),
             // Global cap -- must be excluded from this report.

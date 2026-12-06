@@ -1,0 +1,77 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOTNET_NOLOGO: 'true'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/cache@v6
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+      - uses: actions/cache@v6
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: chromium-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+
+      - name: Restore dependencies
+        run: |
+          dotnet restore SimpleFinance.sln
+          npm --prefix frontend ci
+      - name: Build
+        run: |
+          dotnet build SimpleFinance.sln --configuration Release --no-restore
+          npm --prefix frontend run build
+      - name: Lint and type check
+        run: |
+          npm --prefix frontend run lint
+          npm --prefix frontend run typecheck
+          node scripts/check-style-coverage.mjs
+          node scripts/check-style-contrast.mjs
+          node scripts/check-reachable.mjs
+          node scripts/build-icon-subset.mjs --check
+      - name: Backend tests
+        run: node scripts/test.mjs backend
+      - name: JavaScript and TypeScript tests
+        run: node --test --test-concurrency=1 "scripts/*.test.mjs"
+      - name: Install Chromium and system libraries
+        if: runner.os == 'Linux'
+        run: node frontend/node_modules/@playwright/test/cli.js install --with-deps --only-shell chromium
+      - name: Install Chromium
+        if: runner.os == 'Windows'
+        run: node frontend/node_modules/@playwright/test/cli.js install --only-shell chromium
+      - name: Browser tests
+        run: npm --prefix frontend run e2e

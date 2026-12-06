@@ -50,12 +50,15 @@ public sealed class PluggyClient
             OAuthRedirectUrl: null,
             AvoidDuplicates: true);
 
-        var response = await SendAuthenticatedAsync(
+        using var response = await SendAuthenticatedAsync(
             () => new HttpRequestMessage(HttpMethod.Post, "/connect_token") { Content = JsonContent.Create(request) },
             ct);
 
-        var body = await response.Content.ReadFromJsonAsync<PluggyConnectTokenResponse>(cancellationToken: ct)
-            ?? throw new InvalidOperationException("Pluggy POST /connect_token returned an empty response body.");
+        var body = await response.Content.ReadFromJsonAsync<PluggyConnectTokenResponse>(cancellationToken: ct);
+        if (string.IsNullOrWhiteSpace(body?.AccessToken))
+        {
+            throw new InvalidDataException("Pluggy POST /connect_token did not return a connect token.");
+        }
 
         return body.AccessToken;
     }
@@ -63,12 +66,12 @@ public sealed class PluggyClient
     /// <summary>GET /items/{id} — PLG-04's raw status source, mapped by ItemStatusMapper.</summary>
     public async Task<PluggyItemResponse> GetItemAsync(string itemId, CancellationToken ct)
     {
-        var response = await SendAuthenticatedAsync(
+        using var response = await SendAuthenticatedAsync(
             () => new HttpRequestMessage(HttpMethod.Get, $"/items/{Uri.EscapeDataString(itemId)}"),
             ct);
 
         return await response.Content.ReadFromJsonAsync<PluggyItemResponse>(cancellationToken: ct)
-            ?? throw new InvalidOperationException($"Pluggy GET /items/{itemId} returned an empty response body.");
+            ?? throw new InvalidDataException("Pluggy GET /items returned an empty response body.");
     }
 
     /// <summary>
@@ -83,7 +86,7 @@ public sealed class PluggyClient
             WebhookUrl: null,
             Products: null);
 
-        await SendAuthenticatedAsync(
+        using var response = await SendAuthenticatedAsync(
             () => new HttpRequestMessage(HttpMethod.Patch, $"/items/{Uri.EscapeDataString(itemId)}") { Content = JsonContent.Create(request) },
             ct);
     }
@@ -94,7 +97,7 @@ public sealed class PluggyClient
     /// <summary>PLG-06: DELETE /items/{id}.</summary>
     public async Task DeleteItemAsync(string itemId, CancellationToken ct)
     {
-        await SendAuthenticatedAsync(
+        using var response = await SendAuthenticatedAsync(
             () => new HttpRequestMessage(HttpMethod.Delete, $"/items/{Uri.EscapeDataString(itemId)}"),
             ct);
     }
@@ -108,7 +111,7 @@ public sealed class PluggyClient
     {
         var body = new Dictionary<string, string> { [parameterName] = parameterValue };
 
-        await SendAuthenticatedAsync(
+        using var response = await SendAuthenticatedAsync(
             () => new HttpRequestMessage(HttpMethod.Post, $"/items/{Uri.EscapeDataString(itemId)}/mfa") { Content = JsonContent.Create(body) },
             ct);
     }
@@ -147,7 +150,7 @@ public sealed class PluggyClient
         using var message = request();
         message.Headers.Add(ApiKeyHeaderName, apiKey);
 
-        var response = await _httpClient.SendAsync(message, ct);
+        using var response = await _httpClient.SendAsync(message, ct);
 
         // A prior standing subscription for this exact URL responding as a conflict is treated
         // as success (idempotent registration), not a failure — the subscription already exists.
@@ -167,7 +170,7 @@ public sealed class PluggyClient
             using var message = new HttpRequestMessage(HttpMethod.Get, "/webhooks");
             message.Headers.Add(ApiKeyHeaderName, apiKey);
 
-            var response = await _httpClient.SendAsync(message, ct);
+            using var response = await _httpClient.SendAsync(message, ct);
             if (!response.IsSuccessStatusCode)
             {
                 return false;
@@ -192,7 +195,7 @@ public sealed class PluggyClient
 
             return false;
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // Best-effort only (02-RESEARCH.md Assumption A2) — any failure here falls through
             // to attempting POST /webhooks, which itself treats a Conflict as success.
@@ -203,7 +206,7 @@ public sealed class PluggyClient
     /// <summary>GET /accounts?itemId= -- returns an empty list (never null/exception) on zero results.</summary>
     public async Task<IReadOnlyList<PluggyAccountDto>> GetAccountsAsync(string itemId, CancellationToken ct)
     {
-        var response = await SendAuthenticatedAsync(
+        using var response = await SendAuthenticatedAsync(
             () => new HttpRequestMessage(HttpMethod.Get, $"/accounts?itemId={Uri.EscapeDataString(itemId)}"),
             ct);
 
@@ -224,16 +227,28 @@ public sealed class PluggyClient
     {
         var results = new List<PluggyTransactionDto>();
         string? requestUri = $"{TransactionsPath}?accountId={Uri.EscapeDataString(accountId)}";
+        var visited = new HashSet<string>(StringComparer.Ordinal);
 
         while (requestUri is not null)
         {
             var currentUri = requestUri;
-            var response = await SendAuthenticatedAsync(
+            if (!visited.Add(currentUri))
+            {
+                throw new InvalidOperationException("Pluggy returned a repeated transaction page cursor.");
+            }
+
+            using var response = await SendAuthenticatedAsync(
                 () => new HttpRequestMessage(HttpMethod.Get, currentUri),
                 ct);
 
             var page = await response.Content.ReadFromJsonAsync<PluggyTransactionsPageDto>(cancellationToken: ct)
-                ?? throw new InvalidOperationException($"Pluggy GET {currentUri} returned an empty response body.");
+                ?? throw new InvalidOperationException("Pluggy returned an empty transaction page.");
+
+            if (page.Results is null || (page.Next is { } next
+                && (next.Length < 2 || next[0] != '?' || next.Contains('#'))))
+            {
+                throw new InvalidOperationException("Pluggy returned an invalid transaction page.");
+            }
 
             results.AddRange(page.Results);
             requestUri = page.Next is null ? null : $"{TransactionsPath}{page.Next}";
@@ -245,7 +260,7 @@ public sealed class PluggyClient
     /// <summary>GET /investments?itemId= -- returns an empty list (never null/exception) on zero results.</summary>
     public async Task<IReadOnlyList<PluggyInvestmentDto>> GetInvestmentsAsync(string itemId, CancellationToken ct)
     {
-        var response = await SendAuthenticatedAsync(
+        using var response = await SendAuthenticatedAsync(
             () => new HttpRequestMessage(HttpMethod.Get, $"/investments?itemId={Uri.EscapeDataString(itemId)}"),
             ct);
 
@@ -279,7 +294,13 @@ public sealed class PluggyClient
             response = await SendWithApiKeyAsync(requestFactory, apiKey, ct);
         }
 
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            using (response)
+            {
+                response.EnsureSuccessStatusCode();
+            }
+        }
         return response;
     }
 

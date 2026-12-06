@@ -283,7 +283,7 @@ public class SummaryEndpointsTests
                     ["Jwt:AccessTokenMinutes"] = "15",
                     ["Jwt:RefreshTokenDays"] = "30",
                     ["Cors:AllowedOrigin"] = "http://localhost:5173",
-                    ["Totp:EncryptionKey"] = "IZS7xtbC5Uj4lmJzMPDBA7PWgzb5irgqIKSB9jnZnns=",
+                    ["Totp:EncryptionKey"] = TestSecrets.TotpEncryptionKey,
                 });
             });
 

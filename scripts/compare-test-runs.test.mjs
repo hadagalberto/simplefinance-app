@@ -51,7 +51,7 @@ function write(content) {
 function compare(deployResults, branchResults) {
   const a = typeof deployResults === 'string' ? deployResults : write(trx(deployResults))
   const b = typeof branchResults === 'string' ? branchResults : write(trx(branchResults))
-  return spawnSync(process.execPath, [scriptPath, a, b], { encoding: 'utf8' })
+  return spawnSync(process.execPath, [scriptPath, a, b], { encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024 })
 }
 
 const BASE = [
@@ -128,7 +128,7 @@ test('a file without UnitTestResult elements exits 2', () => {
 })
 
 test('wrong argument count exits 2 with usage', () => {
-  const res = spawnSync(process.execPath, [scriptPath, 'only-one.trx'], { encoding: 'utf8' })
+  const res = spawnSync(process.execPath, [scriptPath, 'only-one.trx'], { encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024 })
   assert.equal(res.status, 2)
   assert.match(res.stderr, /usage/i)
 })

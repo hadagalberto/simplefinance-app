@@ -71,6 +71,54 @@ public class AlertRulesEndpointsTests
     }
 
     [Fact]
+    public async Task PostAlertRule_RejectsUndefinedNumericTypesAndChannels()
+    {
+        using var factory = new AlertRulesApiFactory();
+        using var client = factory.CreateClient();
+        var (token, _) = await SetupAndLoginAsync(client);
+
+        // The allowed rule and channel values are finite enums. A parseable integer outside
+        // either enum cannot be evaluated by the alert job or routed by the dispatcher.
+        foreach (var (type, channel) in new[] { ("999", "Email"), ("BudgetThreshold", "999") })
+        {
+            using var request = AuthedPost("/api/alert-rules", token, new { type, channel, isActive = true });
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task PutAlertRule_UndefinedNumericValuesDoNotOverwriteAnExistingRule()
+    {
+        using var factory = new AlertRulesApiFactory();
+        using var client = factory.CreateClient();
+        var (token, userId) = await SetupAndLoginAsync(client);
+        var rule = await SeedAlertRuleAsync(factory, userId, AlertRuleType.LargeTransaction, threshold: 80m);
+
+        foreach (var (type, channel, field) in new[] { ("999", "Email", "type"), ("LargeTransaction", "999", "channel") })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/alert-rules/{rule.Id}")
+            {
+                Content = JsonContent(new { type, channel, threshold = 90m, isActive = true }),
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            };
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.NotEmpty(body.GetProperty("errors").GetProperty(field).EnumerateArray());
+        }
+
+        // An unrecognized value cannot be evaluated or dispatched. Both rejected edits must
+        // leave the existing rule intact so that it can continue to fire.
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SimpleFinanceDbContext>();
+        var persisted = await db.AlertRules.SingleAsync();
+        Assert.Equal(AlertRuleType.LargeTransaction, persisted.Type);
+        Assert.Equal(NotificationChannelType.Telegram, persisted.Channel);
+        Assert.Equal(80m, persisted.Threshold);
+    }
+
+    [Fact]
     public async Task PostAlertRule_CategoryBelongsToAnotherUser_Returns400()
     {
         using var factory = new AlertRulesApiFactory();
@@ -400,7 +448,7 @@ internal sealed class AlertRulesApiFactory : WebApplicationFactory<Program>
                 ["Jwt:AccessTokenMinutes"] = "15",
                 ["Jwt:RefreshTokenDays"] = "30",
                 ["Cors:AllowedOrigin"] = "http://localhost:5173",
-                ["Totp:EncryptionKey"] = "IZS7xtbC5Uj4lmJzMPDBA7PWgzb5irgqIKSB9jnZnns=",
+                ["Totp:EncryptionKey"] = TestSecrets.TotpEncryptionKey,
             });
         });
 

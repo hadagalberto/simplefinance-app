@@ -10,34 +10,19 @@ using SimpleFinance.Infrastructure.Reporting;
 namespace SimpleFinance.UnitTests.Budgets;
 
 /// <summary>
-/// Postgres-backed integration tests for BudgetService (05-05 Task 1) -- BudgetService reads
-/// spend via DashboardQueries' Dapper-backed GetCategorySpendAsync, which requires a REAL
-/// Postgres connection (EF Core's InMemory provider has no ADO.NET connection behind it for
-/// Dapper to use). Same connection-string-resolution pattern as ConcurrentSyncTests.cs/
-/// DashboardQueriesTests.cs: ConnectionStrings__Test env var, else the docker-compose default at
-/// 127.0.0.1:5433. Requires `docker compose up postgres -d` running locally first.
-///
-/// Every test scopes its rows to a fresh Guid UserId, so tests can run against the same shared
-/// database without interfering with each other or requiring cleanup (matches
-/// ConcurrentSyncTests.cs/DashboardQueriesTests.cs precedent).
+/// Exercises the production PostgreSQL queries against the isolated in-memory database.
 /// </summary>
 public class BudgetServiceTests
 {
-    private static string GetConnectionString() =>
-        Environment.GetEnvironmentVariable("ConnectionStrings__Test")
-        ?? "Host=localhost;Port=5433;Database=simplefinance;Username=simplefinance;Password=changeme";
-
     private static SimpleFinanceDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<SimpleFinanceDbContext>()
-            .UseNpgsql(GetConnectionString(), vec => vec.UseVector())
-            .Options);
+        TestDatabase.CreateContext();
 
     private static DashboardQueries CreateDashboardQueries()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Default"] = GetConnectionString(),
+                ["ConnectionStrings:Default"] = TestDatabase.ConnectionString,
             })
             .Build();
 
@@ -169,6 +154,29 @@ public class BudgetServiceTests
         Assert.Equal(3, result.Items.Count);
         var globalRow = Assert.Single(result.Items, r => r.CategoryId == null);
         Assert.Equal(150m, globalRow.SpentAmount);
+    }
+
+    [Fact]
+    public async Task GetBudgetsForMonthAsync_IncludesLastMicrosecondAndExcludesNextMonth()
+    {
+        var userId = Guid.NewGuid();
+        await using var db = CreateDbContext();
+        var category = NewCategory(userId, "Synthetic category");
+        var account = NewAccount(userId, AccountType.Bank, 100m);
+        db.Categories.Add(category);
+        db.Accounts.Add(account);
+        db.Budgets.Add(NewBudget(userId, category.Id, 2024, 2, 100m));
+        db.Transactions.AddRange(
+            NewTransaction(userId, account.Id, new DateTime(2024, 2, 29, 23, 59, 59, 999, 999, DateTimeKind.Utc),
+                25m, TransactionType.Debit, categoryId: category.Id),
+            NewTransaction(userId, account.Id, new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc),
+                40m, TransactionType.Debit, categoryId: category.Id));
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db).GetBudgetsForMonthAsync(userId, 2024, 2, CancellationToken.None);
+
+        // The leap-day transaction belongs to February. The transaction at midnight belongs to March.
+        Assert.Equal(25m, Assert.Single(result.Items).SpentAmount);
     }
 
     [Fact]

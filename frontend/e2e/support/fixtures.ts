@@ -19,14 +19,16 @@ const ALLOWED_CONSOLE_ERRORS: { url: RegExp; status: number }[] = [
   // AI features are off on the throwaway stack; these empty-state endpoints answer 404.
   { url: /\/api\/ai\/forecast(\?|$)/, status: 404 },
   { url: /\/api\/ai\/summary(\/|\?|$)/, status: 404 },
+  // The connections error test simulates missing server credentials.
+  { url: /\/api\/pluggy\/connect-token$/, status: 503 },
 ]
 
-const FIRST_PARTY_HOSTS = new Set(['localhost:5173', 'localhost:5080'])
+const firstPartyHost = process.env.E2E_BASE_URL && new URL(process.env.E2E_BASE_URL).host
 
 /**
  * Public Iconify API hosts. Icons ship in the bundle, so any request to one of
- * these is a regression: it is aborted and fails the test. Other third-party
- * hosts (the web-font CDN in index.html) stay informational.
+ * these is a regression: it is intercepted and fails the test. The font
+ * stylesheet is replaced with an empty response for deterministic offline runs.
  */
 const ICON_API_HOSTS = ['api.iconify.design', 'api.simplesvg.com', 'api.unisvg.com']
 const isIconApiRequest = (url: URL): boolean => ICON_API_HOSTS.includes(url.hostname)
@@ -51,7 +53,7 @@ export interface ConsoleGuard {
 
 /**
  * Starts collecting console errors, page errors and third-party requests for one
- * page, and aborts every request to an Iconify API host. Await it before the
+ * page and intercepts external requests. Await it before the
  * first navigation so the route is in place.
  */
 export async function guardConsole(page: Page): Promise<ConsoleGuard> {
@@ -60,8 +62,10 @@ export async function guardConsole(page: Page): Promise<ConsoleGuard> {
   const thirdParty = new Set<string>()
   const iconApiRequests: string[] = []
 
-  await page.route(isIconApiRequest, (route) => {
-    iconApiRequests.push(route.request().url())
+  await page.route((url) => url.host !== firstPartyHost, (route) => {
+    const url = new URL(route.request().url())
+    if (isIconApiRequest(url)) iconApiRequests.push(url.href)
+    if (url.hostname === 'fonts.googleapis.com') return route.fulfill({ contentType: 'text/css', body: '' })
     return route.abort()
   })
 
@@ -71,7 +75,7 @@ export async function guardConsole(page: Page): Promise<ConsoleGuard> {
   page.on('pageerror', (error) => pageErrors.push(error.message))
   page.on('request', (request) => {
     const host = new URL(request.url()).host
-    if (host && !FIRST_PARTY_HOSTS.has(host)) thirdParty.add(host)
+    if (host && host !== firstPartyHost) thirdParty.add(host)
   })
 
   return {

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SimpleFinance.Application.Budgets;
+using SimpleFinance.Application.Common;
 using SimpleFinance.Domain.Entities;
 using SimpleFinance.Infrastructure.Persistence;
 using SimpleFinance.Infrastructure.Reporting;
@@ -98,7 +99,7 @@ public sealed class BudgetService(SimpleFinanceDbContext db, DashboardQueries da
             return new BudgetsResult(year, month, copiedFromPreviousMonth, []);
         }
 
-        var (periodStart, periodEnd) = GetPeriodRange(year, month);
+        var (periodStart, periodEnd) = UtcCalendar.MonthBounds(year, month);
         var spendRows = await dashboardQueries.GetCategorySpendAsync(userId, periodStart, periodEnd, ct);
 
         var categoryIds = budgets
@@ -192,7 +193,7 @@ public sealed class BudgetService(SimpleFinanceDbContext db, DashboardQueries da
     // GetBudgetsForMonthAsync uses, so POST and GET can never diverge on the spend/state math.
     private async Task<BudgetRowResult> ComputeSingleRowAsync(Budget budget, Guid userId, CancellationToken ct)
     {
-        var (periodStart, periodEnd) = GetPeriodRange(budget.Year, budget.Month);
+        var (periodStart, periodEnd) = UtcCalendar.MonthBounds(budget.Year, budget.Month);
         var spendRows = await dashboardQueries.GetCategorySpendAsync(userId, periodStart, periodEnd, ct);
 
         var categoriesById = new Dictionary<Guid, Category>();
@@ -255,16 +256,6 @@ public sealed class BudgetService(SimpleFinanceDbContext db, DashboardQueries da
             progress.ProjectedPercent,
             progress.State,
             progress.IsAtRisk);
-    }
-
-    // Inclusive [first day 00:00:00 UTC, last day 23:59:59 UTC] range -- matches
-    // DashboardQueries.cs's documented "periodStart/periodEnd... always inclusive on both ends"
-    // convention exactly.
-    private static (DateTime Start, DateTime End) GetPeriodRange(int year, int month)
-    {
-        var start = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var end = new DateTime(year, month, DateTime.DaysInMonth(year, month), 23, 59, 59, DateTimeKind.Utc);
-        return (start, end);
     }
 
     // January's rollover: month 1 -> month 12 of year-1.

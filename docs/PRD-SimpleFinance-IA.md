@@ -1,7 +1,7 @@
 # PRD — SimpleFinance IA (Camada de Inteligência)
 _v0.1 · 2026-07-10 · rascunho gerado com prd-wizard_
 
-> Extensão do sistema existente. **Fonte primária do sistema base:** [PRD-SimpleFinance.md](PRD-SimpleFinance.md) e [CLAUDE.md](CLAUDE.md). Este PRD **não** reescreve o app — adiciona uma camada de IA sobre o domínio já pronto (contas, transações, categorias, orçamento, patrimônio, recorrentes, metas, alertas). O que já está deferido no PRD base (§5.2 "Categorização por IA/LLM", "Previsão/projeção de fluxo de caixa com IA") e o que §5.3 já preparou ("o motor de regras é plugável", `IFinancialDataProvider`) são exatamente os ganchos que esta camada preenche.
+> Este PRD registra os requisitos e o planejamento original da camada de IA. O [PRD do app](PRD-SimpleFinance.md) descreve o domínio financeiro. Consulte o [README](../README.md#camada-de-ia) para a configuração atual dos provedores.
 
 ---
 
@@ -14,11 +14,11 @@ _v0.1 · 2026-07-10 · rascunho gerado com prd-wizard_
 Camada de IA sobre o SimpleFinance que (1) categoriza automaticamente as transações que o motor de regras determinístico não pega — atacando o problema real de ~93% "Sem categoria"; (2) responde perguntas em linguagem natural sobre os próprios dados financeiros; (3) gera insights, detecta anomalias, projeta fluxo/saldo e escreve um resumo mensal. Continua **single-user, auto-hospedado, sem lançamento manual** — a IA só interpreta os dados que a Pluggy já traz. Barato por design: DeepSeek como LLM padrão, embeddings OpenAI, teto de gasto mensal.
 
 ### 1.3 Stack (em bullets)
-- **LLM:** DeepSeek via API OpenAI-compatível (`https://api.deepseek.com`). `deepseek-chat` (V3) como padrão; `deepseek-reasoner` (R1) só onde o raciocínio justifica (resumo mensal, planejamento de ações). Chave em env.
-- **Embeddings:** OpenAI `text-embedding-3-small` (1536 dims). Chave em env.
+- **LLM:** DeepSeek por padrão. O modelo configurado também pode selecionar Anthropic ou OpenRouter.
+- **Embeddings:** OpenAI `text-embedding-3-small` (1536 dimensões) por padrão.
 - **Vetores:** extensão **pgvector** no PostgreSQL existente (mesma instância, sem infra nova).
 - **Acesso a dados pela IA:** **tool-calling** (números exatos via consultas parametrizadas/serviços existentes) **+ RAG** (similaridade semântica p/ categorização e busca).
-- **Backend:** .NET 10 / ASP.NET Core — novo módulo `SimpleFinance.Ai` atrás de abstrações `ILlmClient` / `IEmbeddingClient` (espelha o padrão `IFinancialDataProvider`).
+- **Backend:** .NET 10 / ASP.NET Core. Contratos de IA em `SimpleFinance.Application` e implementações em `SimpleFinance.Infrastructure`.
 - **Jobs:** Hangfire (já no projeto) — embeddings, categorização em lote, anomalias, previsão, resumo mensal. **Batch noturno** por padrão.
 - **Frontend:** React + Vite + TS + Bootstrap 5 (tema escuro) — página de chat, cards no dashboard, fila de sugestões nas Transações, seção de IA em Configurações. Novo namespace i18n `ai` (pt-BR/en).
 - **Notificações:** reaproveita `INotificationChannel` (Telegram/e-mail) já existente.
@@ -226,16 +226,16 @@ Gasto do mês (tokens e USD estimado) por feature, com barra vs teto. Histórico
 
 ### 7.2 Segurança & privacidade (crítico)
 - **Nunca** enviar ao LLM/embeddings: número de conta, número/dígitos de cartão, `MerchantDocument` (CPF/CNPJ), tokens Pluggy. Enviar só `Description`, `MerchantName`, `Amount`, categoria. **Camada de redação obrigatória** antes de sair da VPS.
-- Chaves (DeepSeek, OpenAI) só em env var; status exibível, valor nunca.
+- Chaves dos provedores podem vir do ambiente ou da tela de IA, que as salva criptografadas. A API retorna o status da chave.
 - Prompt-injection: conteúdo de transação (descrições vindas do banco) é **dado, não instrução**. Tools nunca executam texto livre; ações sempre exigem confirmação humana explícita.
 - Tools read-only são consultas parametrizadas escopadas ao `UserId` — LLM nunca compõe SQL cru.
 - Log de uso não guarda o conteúdo das transações enviadas além do necessário para depurar (configurável).
 
 ### 7.3 Custo (política "caro→barato" — decisão do usuário)
-- `deepseek-chat` como padrão em tudo; `deepseek-reasoner` só no resumo mensal e planejamento de ação.
+- `deepseek-chat` é o padrão de chat e `deepseek-reasoner` é o padrão do resumo mensal.
 - Batch **noturno** para embeddings/categorização/anomalias (evita picos e reprocesso).
 - Cache de embeddings; não reprocessa texto idêntico.
-- Teto mensal **baixo por padrão** (`Ai:MonthlyTokenBudgetUsd` default sugerido US$ 3) com kill-switch.
+- Teto mensal em `UserSettings.AiMonthlyBudgetUsd` (US$ 3 por padrão, zero desativa as chamadas).
 - Truncamento agressivo de contexto no chat.
 
 ### 7.4 Responsividade
@@ -428,7 +428,7 @@ UserSettings (+):
 - AiMonthlyBudgetUsd (decimal, default 3.00)
 - AiChatModel (string, default "deepseek-chat")
 - AiSummaryModel (string, default "deepseek-reasoner")
-- AiLanguage (string, default segue i18n)
+- AiLanguage (string, default "pt-BR")
 ```
 
 ---
@@ -436,32 +436,24 @@ UserSettings (+):
 ## 12. Backend
 
 ### 12.1 Stack
-.NET 10, ASP.NET Core Minimal APIs, EF Core (+pgvector), Dapper (agregados p/ tools), Hangfire, Serilog, `Microsoft.Extensions.Http.Resilience`. Sem SDK proprietário de LLM — cliente `HttpClient` tipado (DeepSeek é OpenAI-compatível; OpenAI só p/ embeddings).
+.NET 10, ASP.NET Core Minimal APIs, EF Core com pgvector, Dapper, Hangfire e Serilog.
+DeepSeek, OpenAI e OpenRouter usam clientes HTTP tipados. Anthropic usa o SDK oficial.
 
 ### 12.2 Arquitetura
-Novo módulo alinhado ao monólito modular existente:
-```
-SimpleFinance.Application/Ai/
-  ILlmClient.cs, IEmbeddingClient.cs
-  Categorization/  (AiCategorizationService, cascata + confiança)
-  Assistant/       (tool catalog: read + write; ToolExecutor)
-  Insights/, Anomaly/, Forecast/, Summary/
-  Usage/           (budget guard, cost calc)
-SimpleFinance.Infrastructure/Ai/
-  DeepSeek/DeepSeekLlmClient.cs
-  OpenAi/OpenAiEmbeddingClient.cs
-  Redaction/PiiRedactor.cs
-  Jobs/  (AiEmbeddingJob, AiCategorizationJob, AiAnomalyJob, AiForecastJob, AiMonthlySummaryJob, AiInsightJob)
-  AiServiceCollectionExtensions.cs
-SimpleFinance.Api/Endpoints/AiEndpoints.cs
-```
+Os contratos `ILlmClient` e `IEmbeddingClient` e o catálogo de ferramentas ficam em
+[`SimpleFinance.Application/Ai`](../src/SimpleFinance.Application/Ai/). Os adaptadores de
+provedores, `PiiRedactor`, assistente, previsão e controle de custo ficam em
+[`SimpleFinance.Infrastructure/Ai`](../src/SimpleFinance.Infrastructure/Ai/). A categorização
+está em `SimpleFinance.Infrastructure/Categorization`, os jobs em `SimpleFinance.Infrastructure/Jobs`
+e as rotas em [`AiEndpoints.cs`](../src/SimpleFinance.Api/Endpoints/AiEndpoints.cs).
 Reaproveita: `CategoryRuleEngine`, `CategorySeeder`, `NotificationDispatcher`, `IDbConnectionFactory`, `IFinancialDataProvider` (não muda), jobs Hangfire existentes (agenda os novos junto).
 
 ### 12.3 Módulos de domínio (IA)
 Categorization · Assistant (tools) · Insights · Anomaly · Forecast · Summary · Usage/Budget · Embeddings.
 
-### 12.4 Endpoints (REST) — exemplos
-```
+### 12.4 Endpoints (REST)
+
+```text
 # Assistente
 POST   /api/ai/chat                      # streaming (SSE); body: { conversationId?, message }
 GET    /api/ai/conversations
@@ -472,23 +464,23 @@ POST   /api/ai/actions/{id}/confirm      # executa ação proposta
 POST   /api/ai/actions/{id}/cancel
 
 # Categorização & sugestões
-GET    /api/ai/suggestions?status=pending
+GET    /api/ai/suggestions              # fila de sugestões pendentes
 POST   /api/ai/suggestions/{id}/accept
 POST   /api/ai/suggestions/{id}/reject
 POST   /api/ai/suggestions/bulk-accept
 POST   /api/ai/categorize/run            # dispara AiCategorizationJob sob demanda
 
 # Insights / anomalias / previsão / resumo
-GET    /api/ai/insights?status=new
+GET    /api/ai/insights
 POST   /api/ai/insights/{id}/dismiss
-GET    /api/ai/forecast?month=YYYY-MM
-GET    /api/ai/summary?month=YYYY-MM
+GET    /api/ai/forecast                 # parâmetro month em YYYY-MM
+GET    /api/ai/summary                  # parâmetro month em YYYY-MM
 POST   /api/ai/summary/{id}/resend       # reenvia ao Telegram/e-mail
 
 # Config & uso
 GET    /api/ai/settings
 PUT    /api/ai/settings
-GET    /api/ai/usage?month=YYYY-MM
+GET    /api/ai/usage                    # parâmetro month em YYYY-MM
 ```
 Todos autenticados (JWT existente), escopados ao `UserId`. Validação FluentValidation (manual, padrão do projeto).
 

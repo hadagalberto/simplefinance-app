@@ -48,6 +48,9 @@
     "error": "Não foi possível remover esta conexão. Tente novamente."
   },
   "toast": {
+    "widgetError": "Não foi possível abrir a janela de conexão. Tente novamente.",
+    "credentialsError": "Verifique as credenciais da Pluggy na configuração do servidor.",
+    "providerError": "A Pluggy não conseguiu concluir a solicitação. Tente novamente mais tarde.",
     "syncStarted": "Sincronização iniciada.",
     "syncCooldown": "Uma sincronização acabou de ser iniciada para esta conexão. Aguarde um pouco antes de tentar novamente.",
     "syncError": "Não foi possível iniciar a sincronização. Tente novamente.",

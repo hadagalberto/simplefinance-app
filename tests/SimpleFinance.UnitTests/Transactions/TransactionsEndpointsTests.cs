@@ -63,8 +63,10 @@ public class TransactionsEndpointsTests
         Assert.Equal(account.Name, items[0].GetProperty("accountName").GetString());
     }
 
-    [Fact]
-    public async Task GetTransactions_DateRangeFilter_NarrowsToInclusiveWindow()
+    [Theory]
+    [InlineData("2026-01-10", 2)]
+    [InlineData("2026-01-10T20:00:00-03:00", 1)]
+    public async Task GetTransactions_DateRangeFilter_NarrowsToInclusiveWindow(string dateTo, int expectedCount)
     {
         using var factory = new TransactionsApiFactory();
         using var client = factory.CreateClient();
@@ -72,17 +74,40 @@ public class TransactionsEndpointsTests
 
         var (_, account) = await SeedConnectionAndAccountAsync(factory, userId, "Bank Co");
         var jan1 = await SeedTransactionAsync(factory, userId, account.Id, date: new DateTime(2026, 1, 1), amount: 10m, description: "Jan1");
-        var jan10 = await SeedTransactionAsync(factory, userId, account.Id, date: new DateTime(2026, 1, 10), amount: 10m, description: "Jan10");
+        var jan10 = await SeedTransactionAsync(factory, userId, account.Id,
+            date: new DateTime(2026, 1, 10, 23, 59, 59, 999, 999, DateTimeKind.Utc), amount: 10m, description: "Jan10");
         await SeedTransactionAsync(factory, userId, account.Id, date: new DateTime(2026, 1, 20), amount: 10m, description: "Jan20");
 
         var response = await client.SendAsync(AuthedGet(
-            "/api/transactions?dateFrom=2026-01-01&dateTo=2026-01-10", accessToken));
+            $"/api/transactions?dateFrom=2026-01-01&dateTo={Uri.EscapeDataString(dateTo)}", accessToken));
 
+        // The date-only upper bound includes the last microsecond of January 10. The
+        // timestamp with a -03:00 offset describes 23:00 UTC, before the last transaction.
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(2, body.GetProperty("totalCount").GetInt32());
+        Assert.Equal(expectedCount, body.GetProperty("totalCount").GetInt32());
         var ids = body.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()).ToList();
         Assert.Contains(jan1.Id.ToString(), ids);
-        Assert.Contains(jan10.Id.ToString(), ids);
+        Assert.Equal(expectedCount == 2, ids.Contains(jan10.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task GetTransactions_MaximumPageIsEmptyWithoutWrappingTheOffset()
+    {
+        using var factory = new TransactionsApiFactory();
+        using var client = factory.CreateClient();
+        var (accessToken, userId) = await SetupAndLoginAsync(client);
+        var (_, account) = await SeedConnectionAndAccountAsync(factory, userId, "Synthetic bank");
+        await SeedTransactionAsync(factory, userId, account.Id, new DateTime(2026, 1, 1), 10m, "Synthetic transaction");
+
+        using var request = AuthedGet($"/api/transactions?page={int.MaxValue}", accessToken);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        // One row fits on page 1. Page 2,147,483,647 is empty even though its offset exceeds Int32.
+        Assert.Equal(1, body.GetProperty("totalCount").GetInt32());
+        Assert.Equal(int.MaxValue, body.GetProperty("page").GetInt32());
+        Assert.Empty(body.GetProperty("items").EnumerateArray());
     }
 
     [Fact]
@@ -1029,7 +1054,7 @@ internal sealed class TransactionsApiFactory : WebApplicationFactory<Program>
                 ["Jwt:AccessTokenMinutes"] = "15",
                 ["Jwt:RefreshTokenDays"] = "30",
                 ["Cors:AllowedOrigin"] = "http://localhost:5173",
-                ["Totp:EncryptionKey"] = "IZS7xtbC5Uj4lmJzMPDBA7PWgzb5irgqIKSB9jnZnns=",
+                ["Totp:EncryptionKey"] = TestSecrets.TotpEncryptionKey,
             });
         });
 

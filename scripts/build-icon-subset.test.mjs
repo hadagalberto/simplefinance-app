@@ -75,7 +75,7 @@ function workspace(files, { withSource = true } = {}) {
     out,
     run: (...extra) =>
       spawnSync(process.execPath, [SCRIPT, '--source', join(pkg, 'icons.json'), '--src-dir', src, '--out', out, ...extra], {
-        encoding: 'utf8',
+        encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024,
       }),
     read: () => JSON.parse(readFileSync(out, 'utf8')),
     cleanup: () => rmSync(root, { recursive: true, force: true }),
@@ -263,22 +263,32 @@ test('--check exits 1 when the subset file was never generated', () => {
   })
 })
 
-test('a missing source icon set exits 2 and says to run npm install in frontend/', () => {
+test('a missing source icon set exits 2 and identifies the dependency install command', () => {
   withWorkspace(
     { 'h.tsx': `<Icon icon="x" />\n` },
     (ws) => {
       const r = ws.run()
       assert.equal(r.status, 2)
-      assert.match(r.stderr, /npm install/)
-      assert.match(r.stderr, /frontend/)
+      assert.match(r.stderr, /npm --prefix frontend ci/)
     },
     { withSource: false },
   )
 })
 
-test('every icon the backend category seed stores is in the committed subset', (t) => {
+test('malformed icon input identifies the file without printing a stack trace', () => {
+  withWorkspace({ 'view.tsx': '<Icon icon="x" />\n' }, (ws) => {
+    const source = join(ws.root, 'pkg', 'icons.json')
+    writeFileSync(source, '{"icons":')
+    const result = ws.run()
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /expected a JSON object in .*icons\.json/)
+    assert.doesNotMatch(result.stderr, /SyntaxError|\r?\n\s+at /)
+    assert.equal(existsSync(ws.out), false)
+  })
+})
+
+test('every icon the backend category seed stores is in the committed subset', () => {
   const seeder = resolve(here, '..', 'src', 'SimpleFinance.Infrastructure', 'Categorization', 'CategorySeeder.cs')
-  if (!existsSync(seeder)) return t.skip('backend seed source not present')
   const cs = readFileSync(seeder, 'utf8')
   // Parent rows: new("Name", CategoryType.X, "Icon", ...); children: new ChildSeed("Name", "Icon").
   const parents = [...cs.matchAll(/new\("[^"]*",\s*CategoryType\.\w+,\s*"([A-Za-z0-9]+)"/g)].map((m) => m[1])

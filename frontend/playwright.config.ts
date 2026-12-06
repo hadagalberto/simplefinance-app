@@ -1,8 +1,6 @@
 // Playwright end-to-end suite for the web client.
 //
-// The suite runs against the throwaway Docker stack started by `e2e/stack.mjs`
-// (front on :5173, api on :5080). `npm run e2e` resets that stack first; see
-// e2e/stack.mjs for the safety rules around it.
+// `npm run e2e` starts the API and web client with a fresh in-memory database.
 //
 // One worker, no retries, no parallelism: the API rotates the refresh cookie on
 // every refresh and revokes the whole token family when an old one comes back,
@@ -28,16 +26,18 @@ export default defineConfig({
   retries: 0,
   forbidOnly: true,
   timeout: 60_000,
+  globalTimeout: 390_000,
   expect: { timeout: 15_000 },
   reporter: [['list'], ['html', { outputFolder: path.join(outRoot, 'report'), open: 'never' }]],
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5173',
+    baseURL: process.env.E2E_BASE_URL,
     locale: 'pt-BR',
     // The page runs in pt-BR (locale above) inside an English Chromium UI on
     // purpose: amount fields are text inputs parsed by the app, so a typed
     // "1234,56" must survive a browser whose own language uses a decimal point.
     // (Native number inputs dropped the comma here and saved 123456.)
-    launchOptions: { args: ['--lang=en-US'] },
+    launchOptions: { args: ['--lang=en-US', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] },
+    serviceWorkers: 'block',
     viewport: { width: 1366, height: 900 },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
