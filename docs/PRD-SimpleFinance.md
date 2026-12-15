@@ -279,6 +279,9 @@ Tela de investimentos com total investido, distribuição por tipo/emissor (grá
 RF-INV-003 — Patrimônio líquido
 Patrimônio = (saldos de contas + valor de investimentos) − (dívidas de cartão + outros passivos). Calculado sob demanda e persistido em snapshot diário.
 
+RF-INV-006 — Bens e dívidas manuais
+Bens que a Pluggy não informa (imóvel, veículo, objetos de valor, valores a receber, dinheiro, participação em empresa) e dívidas fora dela (empréstimo, financiamento) são cadastrados à mão com nome, categoria, valor, data da avaliação e observação. Entram no patrimônio: bens somam e dívidas subtraem. O snapshot diário guarda os dois totais separados.
+
 RF-INV-004 — Snapshot diário
 Job diário grava `NetWorthSnapshot`: ativos, passivos, patrimônio, quebrado por classe (contas, investimentos, cartão). Base para os gráficos de evolução.
 
@@ -765,6 +768,10 @@ POST   /api/budgets                    # upsert por categoria/mês
 GET    /api/investments
 GET    /api/networth/summary
 GET    /api/networth/evolution         # days aceita 30, 90 ou 365
+GET    /api/manual-assets              # bens e dívidas fora da Pluggy
+POST   /api/manual-assets
+PUT    /api/manual-assets/{id}
+DELETE /api/manual-assets/{id}          # exclusão lógica
 
 # Recorrentes / Metas
 GET    /api/recurring

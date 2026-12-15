@@ -7,7 +7,9 @@
   "composition": {
     "accounts": "Accounts",
     "investments": "Investments",
-    "cardDebt": "Card debt"
+    "cardDebt": "Card debt",
+    "manualAssets": "Assets outside Pluggy",
+    "manualLiabilities": "Debts outside Pluggy"
   },
   "chart": {
     "title": "Net worth over time",
@@ -17,6 +19,63 @@
       "30d": "30D",
       "90d": "90D",
       "365d": "365D"
+    }
+  },
+  "manual": {
+    "title": "Assets and debts outside Pluggy",
+    "description": "A home, car, loan or financing that the bank does not report. Assets add to net worth and debts subtract from it.",
+    "addAsset": "Add asset",
+    "addLiability": "Add debt",
+    "empty": "Nothing added yet. Add your home, car or a debt to see your full net worth.",
+    "loadError": "Your assets and debts could not be loaded.",
+    "saveError": "Could not save. Check the fields and try again.",
+    "deleteError": "Could not delete. Try again.",
+    "deleteConfirm": "Remove \"{{name}}\" from net worth?",
+    "editAria": "Edit {{name}}",
+    "deleteAria": "Delete {{name}}",
+    "columns": {
+      "name": "Name",
+      "category": "Type",
+      "valuedAt": "Valued on",
+      "value": "Value",
+      "actions": "Actions"
+    },
+    "kinds": {
+      "Asset": "Asset",
+      "Liability": "Debt"
+    },
+    "categories": {
+      "RealEstate": "Real estate",
+      "Vehicle": "Vehicle",
+      "Valuables": "Valuables",
+      "Receivable": "Receivable",
+      "Cash": "Cash",
+      "Business": "Business stake",
+      "Loan": "Loan",
+      "Financing": "Financing",
+      "Other": "Other"
+    },
+    "dialog": {
+      "newTitle": "New asset or debt",
+      "editTitle": "Edit asset or debt",
+      "kindLabel": "This is a",
+      "nameLabel": "Name",
+      "assetPlaceholder": "E.g. Apartment, Car",
+      "liabilityPlaceholder": "E.g. Car financing",
+      "categoryLabel": "Category",
+      "assetValueLabel": "Current value",
+      "liabilityValueLabel": "Amount owed",
+      "valuedAtLabel": "Valuation date",
+      "notesLabel": "Note (optional)"
+    },
+    "validation": {
+      "valueRequired": "Enter a value of zero or more",
+      "notesTooLong": "Note is too long"
+    },
+    "toasts": {
+      "created": "Added to net worth",
+      "updated": "Changes saved",
+      "deleted": "Removed from net worth"
     }
   }
 }

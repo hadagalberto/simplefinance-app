@@ -7,7 +7,9 @@
   "composition": {
     "accounts": "Contas",
     "investments": "Investimentos",
-    "cardDebt": "Dívida no cartão"
+    "cardDebt": "Dívida no cartão",
+    "manualAssets": "Bens fora da Pluggy",
+    "manualLiabilities": "Dívidas fora da Pluggy"
   },
   "chart": {
     "title": "Patrimônio líquido ao longo do tempo",
@@ -17,6 +19,63 @@
       "30d": "30D",
       "90d": "90D",
       "365d": "365D"
+    }
+  },
+  "manual": {
+    "title": "Bens e dívidas fora da Pluggy",
+    "description": "Imóvel, carro, empréstimo ou financiamento que o banco não informa. Os bens somam e as dívidas subtraem do patrimônio.",
+    "addAsset": "Adicionar bem",
+    "addLiability": "Adicionar dívida",
+    "empty": "Nada cadastrado ainda. Adicione seu imóvel, carro ou uma dívida para ver o patrimônio completo.",
+    "loadError": "Não foi possível carregar seus bens e dívidas.",
+    "saveError": "Não foi possível salvar. Confira os campos e tente novamente.",
+    "deleteError": "Não foi possível excluir. Tente novamente.",
+    "deleteConfirm": "Excluir \"{{name}}\" do patrimônio?",
+    "editAria": "Editar {{name}}",
+    "deleteAria": "Excluir {{name}}",
+    "columns": {
+      "name": "Nome",
+      "category": "Tipo",
+      "valuedAt": "Avaliado em",
+      "value": "Valor",
+      "actions": "Ações"
+    },
+    "kinds": {
+      "Asset": "Bem",
+      "Liability": "Dívida"
+    },
+    "categories": {
+      "RealEstate": "Imóvel",
+      "Vehicle": "Veículo",
+      "Valuables": "Objetos de valor",
+      "Receivable": "Valor a receber",
+      "Cash": "Dinheiro",
+      "Business": "Participação em empresa",
+      "Loan": "Empréstimo",
+      "Financing": "Financiamento",
+      "Other": "Outro"
+    },
+    "dialog": {
+      "newTitle": "Novo bem ou dívida",
+      "editTitle": "Editar bem ou dívida",
+      "kindLabel": "É um",
+      "nameLabel": "Nome",
+      "assetPlaceholder": "Ex.: Apartamento, Carro",
+      "liabilityPlaceholder": "Ex.: Financiamento do carro",
+      "categoryLabel": "Categoria",
+      "assetValueLabel": "Valor atual",
+      "liabilityValueLabel": "Saldo devedor",
+      "valuedAtLabel": "Data da avaliação",
+      "notesLabel": "Observação (opcional)"
+    },
+    "validation": {
+      "valueRequired": "Informe um valor igual ou maior que zero",
+      "notesTooLong": "Observação muito longa"
+    },
+    "toasts": {
+      "created": "Adicionado ao patrimônio",
+      "updated": "Alterações salvas",
+      "deleted": "Removido do patrimônio"
     }
   }
 }

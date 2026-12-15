@@ -476,7 +476,7 @@ public class InsightDetectorTests
     private sealed class FakeNetWorthReader(NetWorthEvolutionResult evolution) : INetWorthReader
     {
         public Task<NetWorthSummaryResult> GetSummaryAsync(Guid userId, CancellationToken ct)
-            => Task.FromResult(new NetWorthSummaryResult(0m, 0m, 0m, 0m));
+            => Task.FromResult(new NetWorthSummaryResult(0m, 0m, 0m, 0m, 0m, 0m));
 
         public Task<NetWorthEvolutionResult> GetEvolutionAsync(Guid userId, int days, CancellationToken ct)
             => Task.FromResult(evolution);

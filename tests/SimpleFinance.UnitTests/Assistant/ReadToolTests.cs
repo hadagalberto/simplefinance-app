@@ -176,7 +176,7 @@ public class ReadToolTests
     {
         var userId = Guid.NewGuid();
         var reader = new FakeNetWorthReader(
-            new NetWorthSummaryResult(1000m, 5000m, 200m, 5800m),
+            new NetWorthSummaryResult(1000m, 5000m, 200m, 0m, 0m, 5800m),
             new NetWorthEvolutionResult([]));
         var tool = new NetWorthTool(reader);
 
@@ -194,7 +194,7 @@ public class ReadToolTests
     {
         var userId = Guid.NewGuid();
         var reader = new FakeNetWorthReader(
-            new NetWorthSummaryResult(0, 0, 0, 0),
+            new NetWorthSummaryResult(0, 0, 0, 0, 0, 0),
             new NetWorthEvolutionResult(
             [
                 new NetWorthEvolutionPointResult(new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc), 1000m),

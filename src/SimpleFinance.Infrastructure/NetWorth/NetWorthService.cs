@@ -3,7 +3,8 @@ using SimpleFinance.Infrastructure.Reporting;
 namespace SimpleFinance.Infrastructure.NetWorth;
 
 public sealed record NetWorthSummaryResult(
-    decimal AccountsBalance, decimal InvestmentsBalance, decimal CreditCardDebt, decimal NetWorth);
+    decimal AccountsBalance, decimal InvestmentsBalance, decimal CreditCardDebt,
+    decimal ManualAssetsBalance, decimal ManualLiabilitiesBalance, decimal NetWorth);
 
 public sealed record NetWorthEvolutionPointResult(DateTime Date, decimal NetWorth);
 
@@ -25,7 +26,8 @@ public sealed class NetWorthService(DashboardQueries dashboardQueries) : INetWor
         var composition = await dashboardQueries.GetNetWorthCompositionAsync(userId, ct);
 
         return new NetWorthSummaryResult(
-            composition.AccountsBalance, composition.InvestmentsBalance, composition.CreditCardDebt, composition.NetWorth);
+            composition.AccountsBalance, composition.InvestmentsBalance, composition.CreditCardDebt,
+            composition.ManualAssetsBalance, composition.ManualLiabilitiesBalance, composition.NetWorth);
     }
 
     /// <summary>

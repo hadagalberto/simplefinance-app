@@ -15,7 +15,8 @@ public sealed record MonthlyIncomeExpense(int Year, int Month, decimal Income, d
 public sealed record NetWorthPoint(DateTime Date, decimal NetWorth);
 
 public sealed record NetWorthComposition(
-    decimal AccountsBalance, decimal InvestmentsBalance, decimal CreditCardDebt, decimal NetWorth);
+    decimal AccountsBalance, decimal InvestmentsBalance, decimal CreditCardDebt,
+    decimal ManualAssetsBalance, decimal ManualLiabilitiesBalance, decimal NetWorth);
 
 /// <summary>
 /// The single source of truth for "how do we sum money correctly" in Phase 5 — every hand-written
@@ -59,6 +60,10 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
                             INNER JOIN "Accounts" ca ON ca."Id" = ccd."AccountId"
                             WHERE ca."UserId" = @UserId AND ca."Type" = @AcctCreditType
                               AND ca."IsHidden" = false AND ca."DeletedAt" IS NULL), 0)
+                + COALESCE((SELECT SUM(ma."Value") FROM "ManualAssets" ma
+                            WHERE ma."UserId" = @UserId AND ma."Kind" = @AssetKind AND ma."DeletedAt" IS NULL), 0)
+                - COALESCE((SELECT SUM(ml."Value") FROM "ManualAssets" ml
+                            WHERE ml."UserId" = @UserId AND ml."Kind" = @LiabilityKind AND ml."DeletedAt" IS NULL), 0)
                     AS "NetWorth",
 
                 COALESCE((SELECT SUM(ba."Balance") FROM "Accounts" ba
@@ -94,6 +99,8 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
             TxnCreditType = (int)TransactionType.Credit,
             BankType = (int)AccountType.Bank,
             AcctCreditType = (int)AccountType.Credit,
+            AssetKind = (int)ManualAssetKind.Asset,
+            LiabilityKind = (int)ManualAssetKind.Liability,
         };
 
         using var connection = connectionFactory.CreateConnection();
@@ -235,6 +242,14 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
                             AND ca."IsHidden" = false AND ca."DeletedAt" IS NULL), 0)
                     AS "CreditCardDebt",
 
+                COALESCE((SELECT SUM(ma."Value") FROM "ManualAssets" ma
+                            WHERE ma."UserId" = @UserId AND ma."Kind" = @AssetKind AND ma."DeletedAt" IS NULL), 0)
+                    AS "ManualAssetsBalance",
+
+                COALESCE((SELECT SUM(ml."Value") FROM "ManualAssets" ml
+                            WHERE ml."UserId" = @UserId AND ml."Kind" = @LiabilityKind AND ml."DeletedAt" IS NULL), 0)
+                    AS "ManualLiabilitiesBalance",
+
                 COALESCE((SELECT SUM(a2."Balance") FROM "Accounts" a2
                           WHERE a2."UserId" = @UserId AND a2."IsHidden" = false AND a2."DeletedAt" IS NULL), 0)
                 + COALESCE((SELECT SUM(i2."Value") FROM "Investments" i2
@@ -243,6 +258,10 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
                             INNER JOIN "Accounts" ca2 ON ca2."Id" = ccd2."AccountId"
                             WHERE ca2."UserId" = @UserId AND ca2."Type" = @AcctCreditType
                               AND ca2."IsHidden" = false AND ca2."DeletedAt" IS NULL), 0)
+                + COALESCE((SELECT SUM(ma2."Value") FROM "ManualAssets" ma2
+                            WHERE ma2."UserId" = @UserId AND ma2."Kind" = @AssetKind AND ma2."DeletedAt" IS NULL), 0)
+                - COALESCE((SELECT SUM(ml2."Value") FROM "ManualAssets" ml2
+                            WHERE ml2."UserId" = @UserId AND ml2."Kind" = @LiabilityKind AND ml2."DeletedAt" IS NULL), 0)
                     AS "NetWorth";
             """;
 
@@ -250,6 +269,8 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
         {
             UserId = userId,
             AcctCreditType = (int)AccountType.Credit,
+            AssetKind = (int)ManualAssetKind.Asset,
+            LiabilityKind = (int)ManualAssetKind.Liability,
         };
 
         using var connection = connectionFactory.CreateConnection();

@@ -44,6 +44,7 @@ public sealed class BackupService(SimpleFinanceDbContext db)
             categoryRules = await db.CategoryRules.Where(x => x.UserId == userId).ToListAsync(ct),
             budgets = await db.Budgets.Where(x => x.UserId == userId).ToListAsync(ct),
             goals = await db.Goals.Where(x => x.UserId == userId).ToListAsync(ct),
+            manualAssets = await db.ManualAssets.Where(x => x.UserId == userId).ToListAsync(ct),
             recurringTransactions = await db.RecurringTransactions.Where(x => x.UserId == userId).ToListAsync(ct),
             investments = await db.Investments.Where(x => x.UserId == userId).ToListAsync(ct),
             connections = await db.Connections.Where(x => x.UserId == userId).ToListAsync(ct),

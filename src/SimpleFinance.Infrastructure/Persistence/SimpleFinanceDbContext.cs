@@ -55,6 +55,8 @@ public class SimpleFinanceDbContext : DbContext
 
     public DbSet<Goal> Goals => Set<Goal>();
 
+    public DbSet<ManualAsset> ManualAssets => Set<ManualAsset>();
+
     public DbSet<AlertRule> AlertRules => Set<AlertRule>();
 
     public DbSet<Notification> Notifications => Set<Notification>();

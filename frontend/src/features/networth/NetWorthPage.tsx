@@ -8,6 +8,7 @@ import { MoneyText } from '@/components/MoneyText'
 import { StatTile } from '@/components/StatTile'
 import { useAuth } from '@/features/auth/useAuth'
 import { useNetWorthEvolutionQuery, useNetWorthSummaryQuery } from '@/features/networth/api'
+import { ManualAssetsCard } from '@/features/networth/ManualAssetsCard'
 
 type NetWorthRange = 30 | 90 | 365
 
@@ -131,11 +132,29 @@ export function NetWorthPage() {
                   <span className="text-muted small fw-semibold">{t('networth:composition.cardDebt')}</span>
                   <MoneyText amount={summary.creditCardDebt} variant="expense" />
                 </div>
+                {summary.manualAssetsBalance > 0 && (
+                  <div className="d-flex align-items-center justify-content-between">
+                    <span className="text-muted small fw-semibold">{t('networth:composition.manualAssets')}</span>
+                    <MoneyText amount={summary.manualAssetsBalance} variant="neutral" />
+                  </div>
+                )}
+                {summary.manualLiabilitiesBalance > 0 && (
+                  <div className="d-flex align-items-center justify-content-between">
+                    <span className="text-muted small fw-semibold">{t('networth:composition.manualLiabilities')}</span>
+                    <MoneyText amount={summary.manualLiabilitiesBalance} variant="expense" />
+                  </div>
+                )}
               </CardBody>
             </Card>
           </Col>
         </Row>
       )}
+
+      <Row className="g-3 row-cols-1 mb-3">
+        <Col>
+          <ManualAssetsCard />
+        </Col>
+      </Row>
 
       <Row className="g-3 row-cols-1">
         <Col>
