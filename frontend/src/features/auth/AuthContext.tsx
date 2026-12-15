@@ -38,10 +38,8 @@ export const AuthContext = createContext<AuthContextValue | undefined>(undefined
  * because the token was just issued/rotated by our own backend over an
  * authenticated channel; this is purely for reading claims locally (id,
  * email), not for trust decisions. Access tokens carry only `sub`/`email`
- * (see JwtAccessTokenService), so `name` isn't recoverable this way — the
- * silent-refresh path falls back to `email` for `name` until the user's
- * next full login/setup response repopulates it. 01-07's authenticated
- * shell should tolerate this (a future /me endpoint would close the gap).
+ * (see JwtAccessTokenService), so `name` isn't recoverable this way. The
+ * refresh response returns the user; this is the fallback for an older API.
  */
 function decodeAccessTokenClaims(accessToken: string): { sub?: string; email?: string } {
   try {
@@ -101,16 +99,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const request = withRefreshLock(async (): Promise<RefreshOutcome> => {
       try {
         const result = await apiFetch<RefreshResponse>('/api/auth/refresh', { method: 'POST' })
-        const claims = decodeAccessTokenClaims(result.accessToken)
         lastRefreshAt.current = Date.now()
         setAccessToken(result.accessToken)
         setAccessTokenExpiresAt(result.accessTokenExpiresAt)
-        // Access tokens carry no display name. Keep the one from login for the same user.
-        setUser((current) =>
-          current && current.id === claims.sub
-            ? current
-            : { id: claims.sub ?? '', email: claims.email ?? '', name: claims.email ?? '' },
-        )
+        if (result.user) {
+          setUser(result.user)
+        } else {
+          // Older APIs return no user, and access tokens carry no display name. Keep the one
+          // from login for the same user.
+          const claims = decodeAccessTokenClaims(result.accessToken)
+          setUser((current) =>
+            current && current.id === claims.sub
+              ? current
+              : { id: claims.sub ?? '', email: claims.email ?? '', name: claims.email ?? '' },
+          )
+        }
         setRetryAt(null)
         return 'refreshed'
       } catch (error) {
