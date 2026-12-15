@@ -32,11 +32,10 @@ import {
   type Goal,
   type GoalStatus,
 } from './api'
+import { formatCalendarDate } from '@/lib/calendarDate'
 
 function formatDate(dateString: string): string {
-  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(
-    new Date(dateString)
-  )
+  return formatCalendarDate(dateString, { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 function useStatusBadges(): Record<GoalStatus, { label: string; bg: string; text: string } | null> {

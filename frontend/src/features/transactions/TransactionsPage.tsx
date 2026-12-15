@@ -49,14 +49,13 @@ import {
   isFilterActive,
   type TransactionFilters,
 } from '@/features/transactions/filters'
+import { formatCalendarDate } from '@/lib/calendarDate'
 
 const SEARCH_DEBOUNCE_MS = 300
 const SKELETON_ROW_COUNT = 8
 
 function formatRowDate(dateString: string): string {
-  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(
-    new Date(dateString)
-  )
+  return formatCalendarDate(dateString, { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 /**

@@ -14,6 +14,7 @@ import { CATEGORY_ICON_NAMES, resolveCategoryIcon } from '@/features/categories/
 import type { InvestmentPositionItem } from '@/features/investments/api'
 
 import { useCreateGoalMutation, useUpdateGoalMutation, type Goal } from './api'
+import { toDateInputValue } from '@/lib/calendarDate'
 
 const NONE_SOURCE_VALUE = 'none'
 const ACCOUNT_PREFIX = 'account:'
@@ -113,7 +114,8 @@ export function GoalDialog({ show, onHide, editTarget, accounts, investments }: 
       form.reset({
         name: editTarget.name,
         targetAmount: editTarget.targetAmount,
-        targetDate: editTarget.targetDate,
+        // The API returns a timestamp; the date input needs YYYY-MM-DD or it shows empty.
+        targetDate: toDateInputValue(editTarget.targetDate) || null,
         linkedSource: linkedSourceFromGoal(editTarget),
         icon: editTarget.icon ?? DEFAULT_ICON,
         color: editTarget.color ?? COLOR_PRESETS[0],

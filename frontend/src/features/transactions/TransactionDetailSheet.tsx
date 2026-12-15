@@ -28,11 +28,10 @@ import {
   useUpdateNoteMutation,
   type Category,
 } from '@/features/transactions/api'
+import { formatCalendarDate } from '@/lib/calendarDate'
 
 function formatDetailDate(dateString: string): string {
-  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(
-    new Date(dateString)
-  )
+  return formatCalendarDate(dateString, { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 interface RecentCategoryAssignment {
