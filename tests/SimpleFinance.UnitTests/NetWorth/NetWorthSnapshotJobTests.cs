@@ -125,6 +125,57 @@ public class NetWorthSnapshotJobTests
         Assert.Equal(1000m, composition.NetWorth);
     }
 
+    private static ManualAsset NewManualAsset(Guid userId, ManualAssetKind kind, decimal value, bool deleted = false) => new()
+    {
+        Id = Guid.NewGuid(),
+        UserId = userId,
+        Name = kind == ManualAssetKind.Asset ? "Apartamento" : "Empréstimo",
+        Kind = kind,
+        Category = kind == ManualAssetKind.Asset ? ManualAssetCategory.RealEstate : ManualAssetCategory.Loan,
+        Value = value,
+        ValuedAt = DateTime.UtcNow,
+        DeletedAt = deleted ? DateTime.UtcNow : null,
+        CreatedAt = DateTime.UtcNow,
+        UpdatedAt = DateTime.UtcNow,
+    };
+
+    [Fact]
+    public async Task ManualAssetsAndLiabilities_CountInCompositionTotalsAndSnapshot()
+    {
+        var userId = Guid.NewGuid();
+
+        await using var db = CreateDbContext();
+        var user = NewUser($"{Guid.NewGuid():N}@example.com");
+        user.Id = userId;
+        db.Users.Add(user);
+        db.Accounts.Add(NewAccount(userId, AccountType.Bank, balance: 1000m));
+        db.ManualAssets.AddRange(
+            NewManualAsset(userId, ManualAssetKind.Asset, 300000m),
+            NewManualAsset(userId, ManualAssetKind.Asset, 50000m),
+            NewManualAsset(userId, ManualAssetKind.Asset, 99999m, deleted: true),
+            NewManualAsset(userId, ManualAssetKind.Liability, 120000m),
+            NewManualAsset(Guid.NewGuid(), ManualAssetKind.Asset, 777m));
+        await db.SaveChangesAsync();
+
+        var queries = CreateDashboardQueries();
+        var composition = await queries.GetNetWorthCompositionAsync(userId, CancellationToken.None);
+        var totals = await queries.GetTotalsAsync(userId, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow, CancellationToken.None);
+
+        Assert.Equal(350000m, composition.ManualAssetsBalance);
+        Assert.Equal(120000m, composition.ManualLiabilitiesBalance);
+        Assert.Equal(1000m + 350000m - 120000m, composition.NetWorth);
+        Assert.Equal(composition.NetWorth, totals.NetWorth);
+
+        await new NetWorthSnapshotJob(db, queries, NullLogger<NetWorthSnapshotJob>.Instance).ExecuteAsync(CancellationToken.None);
+
+        var snapshot = await db.NetWorthSnapshots.AsNoTracking().SingleAsync(s => s.UserId == userId);
+        Assert.Equal(350000m, snapshot.ManualAssetsBalance);
+        Assert.Equal(120000m, snapshot.ManualLiabilitiesBalance);
+        Assert.Equal(1000m + 350000m, snapshot.TotalAssets);
+        Assert.Equal(120000m, snapshot.TotalLiabilities);
+        Assert.Equal(231000m, snapshot.NetWorth);
+    }
+
     // ---- NetWorthSnapshotJob.ExecuteAsync -- idempotent upsert ----
 
     [Fact]

@@ -18,6 +18,8 @@ export interface NetWorthSummary {
   accountsBalance: number
   investmentsBalance: number
   creditCardDebt: number
+  manualAssetsBalance: number
+  manualLiabilitiesBalance: number
   netWorth: number
 }
 

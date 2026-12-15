@@ -49,8 +49,9 @@ public sealed class NetWorthSnapshotJob
             {
                 var composition = await _dashboardQueries.GetNetWorthCompositionAsync(user.Id, ct);
 
-                var totalAssets = composition.AccountsBalance + composition.InvestmentsBalance;
-                var totalLiabilities = composition.CreditCardDebt;
+                var totalAssets = composition.AccountsBalance + composition.InvestmentsBalance
+                    + composition.ManualAssetsBalance;
+                var totalLiabilities = composition.CreditCardDebt + composition.ManualLiabilitiesBalance;
 
                 var snapshot = await _db.NetWorthSnapshots
                     .FirstOrDefaultAsync(s => s.UserId == user.Id && s.Date == today, ct);
@@ -68,6 +69,8 @@ public sealed class NetWorthSnapshotJob
                         AccountsBalance = composition.AccountsBalance,
                         InvestmentsBalance = composition.InvestmentsBalance,
                         CreditCardDebt = composition.CreditCardDebt,
+                        ManualAssetsBalance = composition.ManualAssetsBalance,
+                        ManualLiabilitiesBalance = composition.ManualLiabilitiesBalance,
                         CreatedAt = DateTime.UtcNow,
                         UpdatedAt = DateTime.UtcNow,
                     });
@@ -81,6 +84,8 @@ public sealed class NetWorthSnapshotJob
                     snapshot.AccountsBalance = composition.AccountsBalance;
                     snapshot.InvestmentsBalance = composition.InvestmentsBalance;
                     snapshot.CreditCardDebt = composition.CreditCardDebt;
+                    snapshot.ManualAssetsBalance = composition.ManualAssetsBalance;
+                    snapshot.ManualLiabilitiesBalance = composition.ManualLiabilitiesBalance;
                     snapshot.UpdatedAt = DateTime.UtcNow;
                 }
 

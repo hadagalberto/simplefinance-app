@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Patrimônio: bens e dívidas fora da Pluggy (imóvel, veículo, empréstimo, financiamento e outros) podem ser cadastrados à mão na tela de Patrimônio Líquido. Os bens somam e as dívidas subtraem do patrimônio, do painel e do histórico diário. A migration nova cria a tabela `ManualAssets` e duas colunas em `NetWorthSnapshots`.
 - Datas de transações, metas, recorrências, relatórios e do gráfico de patrimônio não aparecem mais com um dia a menos no fuso do Brasil. A edição de uma meta também volta a mostrar a data-alvo já salva.
 - Ao recarregar a página, o menu do usuário volta a mostrar o nome em vez do e-mail: a renovação da sessão agora devolve os dados do usuário.
 - A sessão no navegador renova o token de acesso sozinha um minuto antes de ele expirar. Antes, depois de 15 minutos de uso todas as chamadas falhavam até recarregar a página. As abas abertas se revezam na renovação para não invalidar a sessão umas das outras, e uma sessão encerrada em outro lugar volta para a tela de login.

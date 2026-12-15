@@ -42,6 +42,8 @@ public sealed class NetWorthTool(INetWorthReader reader) : IAssistantTool
             accountsBalance = Math.Round(summary.AccountsBalance, 2),
             investmentsBalance = Math.Round(summary.InvestmentsBalance, 2),
             creditCardDebt = Math.Round(summary.CreditCardDebt, 2),
+            manualAssetsBalance = Math.Round(summary.ManualAssetsBalance, 2),
+            manualLiabilitiesBalance = Math.Round(summary.ManualLiabilitiesBalance, 2),
             asOf = "now",
         });
     }

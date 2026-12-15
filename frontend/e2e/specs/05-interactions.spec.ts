@@ -1,7 +1,7 @@
 // Workflows that change data on the seeded stack: the transactions list (pager,
 // search filter, detail sheet), the budget limit dialog (pt-BR validation
 // message, save, success toast, two toasts stacked) and a savings goal created
-// and then edited.
+// and then edited, and a manual asset added to net worth and removed.
 //
 // Every visible string is read from the pt-BR locale files, so a renamed key or
 // a changed message fails here instead of silently matching nothing.
@@ -234,5 +234,37 @@ test.describe('goals', () => {
     await expect(page.locator('.toast').filter({ hasText: pt('goals', 'toasts.goalUpdated') })).toBeVisible()
     await expect(goalCard(page, name)).toContainText(brl('7.500,50'))
     await expect(goalCard(page, name)).not.toContainText(brl('5.000,00'))
+  })
+})
+
+test.describe('net worth', () => {
+  test('add a manual asset, see it count, then remove it', async ({ appPage: page }) => {
+    const name = 'E2E Apartamento'
+    await page.goto('/net-worth')
+    await expect(page.getByRole('heading', { level: 5, name: pt('networth', 'manual.title'), exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: pt('networth', 'manual.addAsset'), exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText(pt('networth', 'manual.dialog.newTitle'), { exact: true })).toBeVisible()
+    await dialog.getByLabel(pt('networth', 'manual.dialog.nameLabel'), { exact: true }).fill(name)
+    await dialog.getByLabel(pt('networth', 'manual.dialog.categoryLabel'), { exact: true })
+      .selectOption({ label: pt('networth', 'manual.categories.RealEstate') })
+    // Grouping dot, as pt-BR writes it.
+    await dialog.getByLabel(pt('networth', 'manual.dialog.assetValueLabel'), { exact: true }).fill('250.000')
+    await dialog.getByRole('button', { name: pt('common', 'actions.save'), exact: true }).click()
+
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('.toast').filter({ hasText: pt('networth', 'manual.toasts.created') })).toBeVisible()
+    const row = page.getByRole('row').filter({ hasText: name })
+    await expect(row).toContainText(brl('250.000,00'))
+    await expect(row).toContainText(pt('networth', 'manual.categories.RealEstate'))
+    // The composition card lists manual assets once there are any.
+    await expect(page.getByText(pt('networth', 'composition.manualAssets'), { exact: true })).toBeVisible()
+
+    page.once('dialog', (confirm) => void confirm.accept())
+    await row.getByRole('button', { name: pt('networth', 'manual.deleteAria', { name }), exact: true }).click()
+    await expect(page.locator('.toast').filter({ hasText: pt('networth', 'manual.toasts.deleted') })).toBeVisible()
+    await expect(page.getByRole('row').filter({ hasText: name })).toHaveCount(0)
+    await expect(page.getByText(pt('networth', 'manual.empty'), { exact: true })).toBeVisible()
   })
 })

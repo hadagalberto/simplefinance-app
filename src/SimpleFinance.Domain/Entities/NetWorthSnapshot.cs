@@ -30,4 +30,10 @@ public class NetWorthSnapshot : UserOwnedEntity
 
     /// <summary>Sum of outstanding credit card debt on this snapshot's date.</summary>
     public decimal CreditCardDebt { get; set; }
+
+    /// <summary>Sum of the user's manual assets (home, car and similar) on this date.</summary>
+    public decimal ManualAssetsBalance { get; set; }
+
+    /// <summary>Sum of the user's manual liabilities (private loans and similar) on this date.</summary>
+    public decimal ManualLiabilitiesBalance { get; set; }
 }

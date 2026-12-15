@@ -613,6 +613,7 @@ try
     app.MapNetWorthEndpoints();
     app.MapRecurringEndpoints();
     app.MapGoalsEndpoints();
+    app.MapManualAssetsEndpoints();
     app.MapReportsEndpoints();
     app.MapExportEndpoints();
     app.MapAlertRulesEndpoints();
