@@ -28,11 +28,10 @@ import {
   useToggleSubscriptionMutation,
   type RecurringItem,
 } from './api'
-
-const dateFormatter = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+import { formatCalendarDate } from '@/lib/calendarDate'
 
 function formatRowDate(dateString: string): string {
-  return dateFormatter.format(new Date(dateString))
+  return formatCalendarDate(dateString, { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 function StatTileSkeleton() {

@@ -39,6 +39,7 @@ import {
   useSpendingByCategoryReportQuery,
   type NetWorthEvolutionDays,
 } from './api'
+import { formatCalendarDate } from '@/lib/calendarDate'
 
 const DAYS_OPTIONS: NetWorthEvolutionDays[] = [30, 90, 365]
 const MONTH_KEYS = [
@@ -55,9 +56,7 @@ function toIsoDate(date: Date): string {
 }
 
 function formatRowDate(dateString: string): string {
-  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(
-    new Date(dateString)
-  )
+  return formatCalendarDate(dateString, { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 function formatMonthYear(year: number, month: number): string {

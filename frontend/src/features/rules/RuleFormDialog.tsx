@@ -19,6 +19,7 @@ import {
   type RuleMatchField,
   type RuleMatchOperator,
 } from './api'
+import { formatCalendarDate } from '@/lib/calendarDate'
 
 const FIELD_VALUES: RuleMatchField[] = ['DESCRIPTION', 'MERCHANT', 'PLUGGY_CATEGORY', 'AMOUNT']
 
@@ -128,7 +129,7 @@ function buildTestDraft(values: RuleFormValues): TestDraft | null {
 }
 
 function formatSampleDate(dateString: string): string {
-  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' }).format(new Date(dateString))
+  return formatCalendarDate(dateString, { day: '2-digit', month: '2-digit' })
 }
 
 function formatSampleAmount(amount: number): string {

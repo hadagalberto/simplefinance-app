@@ -4,13 +4,14 @@ import { MoneyText } from '@/components/MoneyText'
 
 import ThemedApexChart from './ThemedApexChart'
 import { useChartTheme } from './useChartTheme'
+import { formatCalendarDate } from '@/lib/calendarDate'
 
 const tooltipCurrencyFormatter = new Intl.NumberFormat('pt-BR', {
   style: 'currency',
   currency: 'BRL',
 })
 
-const tickDateFormatter = new Intl.DateTimeFormat('pt-BR', { month: 'short', day: '2-digit' })
+const tickDateOptions: Intl.DateTimeFormatOptions = { month: 'short', day: '2-digit' }
 
 /**
  * X-axis tick text for one point date. ApexCharts maps category charts to a
@@ -20,8 +21,7 @@ const tickDateFormatter = new Intl.DateTimeFormat('pt-BR', { month: 'short', day
  */
 function formatTickDate(value: string | number | undefined): string {
   if (typeof value !== 'string') return value === undefined ? '' : String(value)
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : tickDateFormatter.format(date)
+  return formatCalendarDate(value, tickDateOptions)
 }
 
 export interface EvolutionPoint {
