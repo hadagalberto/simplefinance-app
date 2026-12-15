@@ -1,5 +1,8 @@
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 
+/** Dispatched on window when a request that carried an access token comes back 401. */
+export const UNAUTHORIZED_EVENT = 'simplefinance:unauthorized'
+
 export type ApiValidationErrors = Record<string, string[]>
 
 export class ApiError extends Error {
@@ -55,6 +58,10 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
   }
 
   if (!response.ok) {
+    if (response.status === 401 && options.accessToken && typeof window !== 'undefined') {
+      // Lets the auth provider renew an expired access token and refetch.
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+    }
     throw new ApiError(response.status, payload as { error?: string; errors?: ApiValidationErrors } | undefined)
   }
 
