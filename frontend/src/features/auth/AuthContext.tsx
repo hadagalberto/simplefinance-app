@@ -1,6 +1,17 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
-import { useLogout as useLogoutMutation, useRefresh, type AuthUser } from './api'
+import { ApiError, UNAUTHORIZED_EVENT, apiFetch } from '@/lib/apiClient'
+
+import { useLogout as useLogoutMutation, type AuthUser, type RefreshResponse } from './api'
+import {
+  REFRESH_RETRY_MS,
+  isRefreshDue,
+  refreshDelayMs,
+  withRefreshLock,
+} from './sessionRefresh'
+
+type RefreshOutcome = 'refreshed' | 'signed-out' | 'failed'
 
 export interface AuthSession {
   accessToken: string
@@ -47,24 +58,31 @@ function decodeAccessTokenClaims(accessToken: string): { sub?: string; email?: s
     return {}
   }
 }
-
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
   const [accessToken, setAccessToken] = useState<string | null>(null)
+  const [accessTokenExpiresAt, setAccessTokenExpiresAt] = useState<string | null>(null)
   const [user, setUser] = useState<AuthUser | null>(null)
   const [isBootstrapping, setIsBootstrapping] = useState(true)
+  const [retryAt, setRetryAt] = useState<number | null>(null)
 
-  const refreshMutation = useRefresh()
   const logoutMutation = useLogoutMutation()
   const hasBootstrapped = useRef(false)
+  const inFlightRefresh = useRef<Promise<RefreshOutcome> | null>(null)
+  const lastRefreshAt = useRef(0)
 
   const setSession = useCallback((session: AuthSession) => {
     setAccessToken(session.accessToken)
+    setAccessTokenExpiresAt(session.accessTokenExpiresAt)
     setUser(session.user)
+    setRetryAt(null)
   }, [])
 
   const clearSession = useCallback(() => {
     setAccessToken(null)
+    setAccessTokenExpiresAt(null)
     setUser(null)
+    setRetryAt(null)
   }, [])
 
   const logout = useCallback(async () => {
@@ -74,6 +92,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearSession()
     }
   }, [logoutMutation, clearSession])
+
+  // Exchanges the refresh cookie for a new access token. Concurrent callers in this tab share
+  // one request, and the cross-tab lock keeps other tabs from presenting the same cookie.
+  const refreshSession = useCallback((): Promise<RefreshOutcome> => {
+    if (inFlightRefresh.current) return inFlightRefresh.current
+
+    const request = withRefreshLock(async (): Promise<RefreshOutcome> => {
+      try {
+        const result = await apiFetch<RefreshResponse>('/api/auth/refresh', { method: 'POST' })
+        const claims = decodeAccessTokenClaims(result.accessToken)
+        lastRefreshAt.current = Date.now()
+        setAccessToken(result.accessToken)
+        setAccessTokenExpiresAt(result.accessTokenExpiresAt)
+        // Access tokens carry no display name. Keep the one from login for the same user.
+        setUser((current) =>
+          current && current.id === claims.sub
+            ? current
+            : { id: claims.sub ?? '', email: claims.email ?? '', name: claims.email ?? '' },
+        )
+        setRetryAt(null)
+        return 'refreshed'
+      } catch (error) {
+        // 401 means the refresh session is gone (expired, revoked or signed out elsewhere).
+        // Anything else is a network or server failure: keep the session and try again soon.
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          clearSession()
+          return 'signed-out'
+        }
+        setRetryAt(Date.now() + REFRESH_RETRY_MS)
+        return 'failed'
+      }
+    }).finally(() => {
+      inFlightRefresh.current = null
+    })
+
+    inFlightRefresh.current = request
+    return request
+  }, [clearSession])
 
   // Silent refresh on mount (AUTH-04: session survives a page reload). Guarded by a ref so
   // React 19 StrictMode's dev-mode double-effect-invoke doesn't fire two /refresh calls.
@@ -88,16 +144,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     async function bootstrap() {
       try {
-        const result = await refreshMutation.mutateAsync()
-        const claims = decodeAccessTokenClaims(result.accessToken)
-        setAccessToken(result.accessToken)
-        setUser({
-          id: claims.sub ?? '',
-          email: claims.email ?? '',
-          name: claims.email ?? '',
-        })
-      } catch {
-        clearSession()
+        // On first load any failure means there is no usable session yet.
+        if ((await refreshSession()) !== 'refreshed') clearSession()
       } finally {
         setIsBootstrapping(false)
       }
@@ -106,6 +154,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void bootstrap()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Renew the access token shortly before it expires, or retry after a failed renewal.
+  useEffect(() => {
+    if (!accessToken || !accessTokenExpiresAt) return
+    const delay = retryAt !== null
+      ? Math.max(0, retryAt - Date.now())
+      : refreshDelayMs(accessTokenExpiresAt)
+    if (delay === null) return
+    const timer = window.setTimeout(() => void refreshSession(), delay)
+    return () => window.clearTimeout(timer)
+  }, [accessToken, accessTokenExpiresAt, retryAt, refreshSession])
+
+  // Background tabs and sleeping laptops delay timers. Catch up when the user comes back.
+  useEffect(() => {
+    if (!accessToken || !accessTokenExpiresAt) return
+    const catchUp = () => {
+      if (document.visibilityState === 'visible' && isRefreshDue(accessTokenExpiresAt)) {
+        void refreshSession()
+      }
+    }
+    document.addEventListener('visibilitychange', catchUp)
+    window.addEventListener('online', catchUp)
+    window.addEventListener('focus', catchUp)
+    return () => {
+      document.removeEventListener('visibilitychange', catchUp)
+      window.removeEventListener('online', catchUp)
+      window.removeEventListener('focus', catchUp)
+    }
+  }, [accessToken, accessTokenExpiresAt, refreshSession])
+
+  // A request rejected with 401 (for example after the device slept past the expiry): renew
+  // once and refetch. A 401 right after a successful renewal is a real denial, so skip it.
+  useEffect(() => {
+    if (!accessToken) return
+    const onUnauthorized = () => {
+      if (Date.now() - lastRefreshAt.current < 10_000) return
+      void refreshSession().then((outcome) => {
+        if (outcome === 'refreshed') void queryClient.invalidateQueries()
+      })
+    }
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+  }, [accessToken, refreshSession, queryClient])
 
   return (
     <AuthContext.Provider

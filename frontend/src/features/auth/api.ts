@@ -114,12 +114,6 @@ export function useVerifyTwoFactor() {
   })
 }
 
-export function useRefresh() {
-  return useMutation({
-    mutationFn: () => apiFetch<RefreshResponse>('/api/auth/refresh', { method: 'POST' }),
-  })
-}
-
 export function useLogout() {
   return useMutation({
     mutationFn: () => apiFetch<void>('/api/auth/logout', { method: 'POST' }),
