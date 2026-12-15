@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Ao recarregar a página, o menu do usuário volta a mostrar o nome em vez do e-mail: a renovação da sessão agora devolve os dados do usuário.
 - A sessão no navegador renova o token de acesso sozinha um minuto antes de ele expirar. Antes, depois de 15 minutos de uso todas as chamadas falhavam até recarregar a página. As abas abertas se revezam na renovação para não invalidar a sessão umas das outras, e uma sessão encerrada em outro lugar volta para a tela de login.
 - Documentação revisada para instalação, configuração, rotas HTTP e contribuição. As verificações executam exemplos locais e conferem as rotas documentadas.
 - A API explica erros de configuração na inicialização e retorna um código de saída diferente de zero. O runner de testes identifica argumentos inválidos, pré-requisitos ausentes e subprocessos que excedem o limite de tempo. O gerador de ícones aponta arquivos JSON inválidos.

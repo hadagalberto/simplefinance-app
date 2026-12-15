@@ -188,7 +188,9 @@ public static class AuthEndpoints
         var accessToken = accessTokenService.IssueAccessToken(user);
         var accessTokenExpiresAt = accessTokenService.GetAccessTokenExpiresAt();
 
-        return Results.Ok(new { accessToken, accessTokenExpiresAt });
+        // The access token carries no display name, so return the user as login does.
+        var userDto = new LoginUserDto(user.Id, user.Name, user.Email);
+        return Results.Ok(new { accessToken, accessTokenExpiresAt, user = userDto });
     }
 
     private static async Task<IResult> LogoutAsync(

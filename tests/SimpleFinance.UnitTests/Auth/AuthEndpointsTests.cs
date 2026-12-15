@@ -319,6 +319,14 @@ public class AuthEndpointsTests
         // HttpClient's cookie container auto-attaches the refresh cookie captured above.
         var refreshResponse = await client.PostAsync("/api/auth/refresh", content: null);
         Assert.Equal(HttpStatusCode.OK, refreshResponse.StatusCode);
+        using (var refreshBody = JsonDocument.Parse(await refreshResponse.Content.ReadAsStringAsync()))
+        {
+            // A page reload restores the session through refresh, so it must carry the display name.
+            var refreshedUser = refreshBody.RootElement.GetProperty("user");
+            Assert.Equal(SetupName, refreshedUser.GetProperty("name").GetString());
+            Assert.Equal(SetupEmail, refreshedUser.GetProperty("email").GetString());
+            Assert.True(Guid.TryParse(refreshedUser.GetProperty("id").GetString(), out _));
+        }
 
         var logoutResponse = await client.PostAsync("/api/auth/logout", content: null);
         Assert.Equal(HttpStatusCode.NoContent, logoutResponse.StatusCode);

@@ -59,6 +59,8 @@ export interface VerifyTwoFactorResponse {
 export interface RefreshResponse {
   accessToken: string
   accessTokenExpiresAt: string
+  /** Absent from API versions before the display name was returned on refresh. */
+  user?: AuthUser
 }
 
 /**
