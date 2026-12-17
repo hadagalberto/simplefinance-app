@@ -31,4 +31,10 @@ public class Account : UserOwnedEntity
 
     /// <summary>ACCT-03 groundwork for Phase 3 — hide an account from consolidated views.</summary>
     public bool IsHidden { get; set; }
+
+    /// <summary>
+    /// True for an account the user created to import OFX or CSV statements. It belongs to no
+    /// Pluggy connection: ConnectionId is <see cref="Guid.Empty"/> and sync never touches it.
+    /// </summary>
+    public bool IsManual { get; set; }
 }

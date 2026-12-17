@@ -40,6 +40,9 @@ public class AccountConfiguration : IEntityTypeConfiguration<Account>
         builder.Property(a => a.IsHidden)
             .HasDefaultValue(false);
 
+        builder.Property(a => a.IsManual)
+            .HasDefaultValue(false);
+
         builder.HasIndex(a => a.UserId);
         builder.HasIndex(a => a.ConnectionId);
     }

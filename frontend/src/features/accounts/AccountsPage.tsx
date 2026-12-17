@@ -1,4 +1,5 @@
-import { Alert, Button, Card, CardBody, Col, Form, Placeholder, ProgressBar, Row } from 'react-bootstrap'
+import { useState } from 'react'
+import { Alert, Badge, Button, Card, CardBody, Col, Form, Placeholder, ProgressBar, Row } from 'react-bootstrap'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 
@@ -7,11 +8,19 @@ import { MoneyText } from '@/components/MoneyText'
 import { useNotificationContext } from '@/shell/toast/useNotificationContext'
 import { useAuth } from '@/features/auth/useAuth'
 
-import { useAccountsQuery, useToggleAccountHideMutation, type AccountResponse } from './api'
+import { formatCalendarDate } from '@/lib/calendarDate'
+
+import {
+  useAccountsQuery,
+  useDeleteManualAccountMutation,
+  useToggleAccountHideMutation,
+  type AccountResponse,
+} from './api'
+import { ImportStatementDialog } from './ImportStatementDialog'
 
 function formatShortDate(dateString: string | null): string {
   if (!dateString) return '—'
-  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' }).format(new Date(dateString))
+  return formatCalendarDate(dateString, { day: '2-digit', month: '2-digit' })
 }
 
 function TileSkeleton() {
@@ -41,8 +50,17 @@ function TileSkeleton() {
   )
 }
 
-function AccountTile({ account, accessToken }: { account: AccountResponse; accessToken: string }) {
+function AccountTile({
+  account,
+  accessToken,
+  onImport,
+}: {
+  account: AccountResponse
+  accessToken: string
+  onImport?: (accountId: string) => void
+}) {
   const toggleHideMutation = useToggleAccountHideMutation()
+  const deleteMutation = useDeleteManualAccountMutation()
   const { showNotification } = useNotificationContext()
   const { t } = useTranslation('accounts')
 
@@ -58,13 +76,30 @@ function AccountTile({ account, accessToken }: { account: AccountResponse; acces
     }
   }
 
+  async function handleDelete() {
+    if (!window.confirm(t('manual.deleteConfirm', { name: account.name }))) return
+    try {
+      await deleteMutation.mutateAsync({ accessToken, id: account.id })
+      showNotification({ message: t('manual.deleted'), variant: 'success' })
+    } catch {
+      showNotification({ message: t('updateError'), variant: 'danger' })
+    }
+  }
+
   return (
     <Col>
       <Card className="h-100">
         <CardBody>
           <div className="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
             <div>
-              <p className="fw-semibold mb-1">{account.institutionName ?? account.name}</p>
+              <p className="fw-semibold mb-1">
+                {account.institutionName ?? account.name}
+                {account.isManual && (
+                  <Badge bg="secondary" className="ms-2 align-middle">
+                    {t(account.type === 'Credit' ? 'manual.badgeCard' : 'manual.badge')}
+                  </Badge>
+                )}
+              </p>
               <p className="text-muted mb-0">{account.numberMasked ?? account.name}</p>
             </div>
             <div className="d-flex flex-column align-items-end gap-1">
@@ -79,6 +114,22 @@ function AccountTile({ account, accessToken }: { account: AccountResponse; acces
             </div>
           </div>
           <MoneyText amount={account.balance} variant="neutral" showSign={false} className="fs-3 fw-semibold" />
+          {account.isManual && (
+            <div className="d-flex gap-2 mt-3">
+              <Button size="sm" variant="outline-primary" onClick={() => onImport?.(account.id)}>
+                {t('manual.importMore')}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline-danger"
+                disabled={deleteMutation.isPending}
+                aria-label={t('manual.deleteAria', { name: account.name })}
+                onClick={() => void handleDelete()}
+              >
+                {t('manual.delete')}
+              </Button>
+            </div>
+          )}
         </CardBody>
       </Card>
     </Col>
@@ -157,7 +208,7 @@ function CreditCardTile({ account }: { account: AccountResponse }) {
   )
 }
 
-function EmptyState() {
+function EmptyState({ onImport }: { onImport: () => void }) {
   const { t } = useTranslation('accounts')
   return (
     <Card>
@@ -165,9 +216,14 @@ function EmptyState() {
         <Icon icon="landmark" className="fs-1 text-muted mb-3" />
         <h5>{t('empty.title')}</h5>
         <p className="text-muted mb-3">{t('empty.description')}</p>
-        <Link to="/settings/connections" className="btn btn-primary">
-          {t('empty.connect')}
-        </Link>
+        <div className="d-flex flex-wrap justify-content-center gap-2">
+          <Link to="/settings/connections" className="btn btn-primary">
+            {t('empty.connect')}
+          </Link>
+          <Button variant="outline-secondary" onClick={onImport}>
+            {t('import.open')}
+          </Button>
+        </div>
       </CardBody>
     </Card>
   )
@@ -186,12 +242,26 @@ export function AccountsPage() {
   const { accessToken } = useAuth()
   const accountsQuery = useAccountsQuery(accessToken ?? '')
 
+  const [importDialog, setImportDialog] = useState<{ show: boolean; accountId: string | null }>({
+    show: false,
+    accountId: null,
+  })
+  const openImport = (accountId: string | null = null) => setImportDialog({ show: true, accountId })
+
   const accounts = accountsQuery.data ?? []
-  const bankAccounts = accounts.filter((account) => account.type === 'Bank')
-  const creditCards = accounts.filter((account) => account.type === 'Credit' && account.creditCard)
+  const bankAccounts = accounts.filter((account) => account.type === 'Bank' && !account.isManual)
+  const creditCards = accounts.filter((account) => account.type === 'Credit' && !account.isManual && account.creditCard)
+  const manualAccounts = accounts.filter((account) => account.isManual)
 
   return (
     <>
+      <ImportStatementDialog
+        show={importDialog.show}
+        onHide={() => setImportDialog((current) => ({ ...current, show: false }))}
+        manualAccounts={manualAccounts}
+        initialAccountId={importDialog.accountId}
+      />
+
       {accountsQuery.isError && (
         <Alert variant="danger" className="d-flex align-items-center justify-content-between gap-3">
           <span>{t('loadError')}</span>
@@ -212,10 +282,16 @@ export function AccountsPage() {
         </section>
       )}
 
-      {!accountsQuery.isPending && !accountsQuery.isError && accounts.length === 0 && <EmptyState />}
+      {!accountsQuery.isPending && !accountsQuery.isError && accounts.length === 0 && <EmptyState onImport={() => openImport()} />}
 
       {!accountsQuery.isPending && !accountsQuery.isError && accounts.length > 0 && (
         <>
+          <div className="d-flex justify-content-end mb-3">
+            <Button size="sm" variant="outline-primary" onClick={() => openImport()}>
+              {t('import.open')}
+            </Button>
+          </div>
+
           {bankAccounts.length > 0 && (
             <section className="mb-4">
               <h4 className="mb-3">{t('sections.bankAccounts')}</h4>
@@ -228,11 +304,23 @@ export function AccountsPage() {
           )}
 
           {creditCards.length > 0 && (
-            <section>
+            <section className="mb-4">
               <h4 className="mb-3">{t('sections.creditCards')}</h4>
               <Row className="row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
                 {creditCards.map((account) => (
                   <CreditCardTile key={account.id} account={account} />
+                ))}
+              </Row>
+            </section>
+          )}
+
+          {manualAccounts.length > 0 && (
+            <section>
+              <h4 className="mb-1">{t('sections.manual')}</h4>
+              <p className="text-muted fs-sm mb-3">{t('manual.sectionHint')}</p>
+              <Row className="row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+                {manualAccounts.map((account) => (
+                  <AccountTile key={account.id} account={account} accessToken={accessToken ?? ''} onImport={openImport} />
                 ))}
               </Row>
             </section>

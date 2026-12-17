@@ -3,7 +3,8 @@
   "updateError": "Couldn't update this account. Please try again.",
   "sections": {
     "bankAccounts": "Bank Accounts",
-    "creditCards": "Credit Cards"
+    "creditCards": "Credit Cards",
+    "manual": "Imported accounts"
   },
   "hideToggle": {
     "label": "Hide from totals",
@@ -23,5 +24,35 @@
     "title": "No accounts connected yet",
     "description": "Connect a bank or card to see your balances here.",
     "connect": "Connect an institution"
+  },
+  "manual": {
+    "badge": "Imported",
+    "badgeCard": "Imported card",
+    "importMore": "Import statement",
+    "delete": "Delete",
+    "deleteAria": "Delete the {{name}} account",
+    "deleteConfirm": "Delete the \"{{name}}\" account and the transactions imported into it?",
+    "deleted": "Account and imported transactions deleted.",
+    "sectionHint": "Accounts outside Pluggy, filled from OFX or CSV statements. Importing the same statement again does not duplicate transactions."
+  },
+  "import": {
+    "open": "Import OFX/CSV statement",
+    "title": "Import statement",
+    "description": "For banks Pluggy does not cover: upload the OFX or CSV statement your bank exports. Transactions already in the app are skipped.",
+    "accountLabel": "Account",
+    "newAccount": "New account…",
+    "nameLabel": "Account name",
+    "namePlaceholder": "E.g. Credit union, Business account",
+    "typeLabel": "Type",
+    "types": {
+      "Bank": "Checking account",
+      "Credit": "Credit card"
+    },
+    "fileLabel": "File",
+    "fileHelp": "OFX, or CSV with date, description and amount columns (or money in and money out). Up to 5 MB.",
+    "invertSigns": "Purchases show as positive amounts in the file (common in card statements)",
+    "submit": "Import",
+    "done": "{{imported}} transactions imported, {{duplicates}} were already there.",
+    "error": "The statement could not be imported. Try again."
   }
 }

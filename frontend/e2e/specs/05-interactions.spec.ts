@@ -1,7 +1,8 @@
 // Workflows that change data on the seeded stack: the transactions list (pager,
 // search filter, detail sheet), the budget limit dialog (pt-BR validation
 // message, save, success toast, two toasts stacked) and a savings goal created
-// and then edited, and a manual asset added to net worth and removed.
+// and then edited, a manual asset added to net worth and removed, and an OFX
+// statement imported into a new account twice.
 //
 // Every visible string is read from the pt-BR locale files, so a renamed key or
 // a changed message fails here instead of silently matching nothing.
@@ -266,5 +267,51 @@ test.describe('net worth', () => {
     await expect(page.locator('.toast').filter({ hasText: pt('networth', 'manual.toasts.deleted') })).toBeVisible()
     await expect(page.getByRole('row').filter({ hasText: name })).toHaveCount(0)
     await expect(page.getByText(pt('networth', 'manual.empty'), { exact: true })).toBeVisible()
+  })
+})
+
+test.describe('statement import', () => {
+  const ofx = [
+    'OFXHEADER:100',
+    'DATA:OFXSGML',
+    '',
+    '<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL',
+    '<BANKTRANLIST>',
+    '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261201<TRNAMT>-42.00<FITID>e2e-1<MEMO>E2E Padaria</STMTTRN>',
+    '<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261202<TRNAMT>1000.00<FITID>e2e-2<MEMO>E2E Reembolso</STMTTRN>',
+    '</BANKTRANLIST>',
+    '<LEDGERBAL><BALAMT>958.00<DTASOF>20261202</LEDGERBAL>',
+    '</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>',
+  ].join('\n')
+
+  test('import an OFX into a new account, import it again, then delete the account', async ({ appPage: page }) => {
+    const name = 'E2E Cooperativa'
+    await page.goto('/accounts')
+    await page.getByRole('button', { name: pt('accounts', 'import.open'), exact: true }).click()
+
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel(pt('accounts', 'import.accountLabel'), { exact: true }).selectOption({ label: pt('accounts', 'import.newAccount') })
+    await dialog.getByLabel(pt('accounts', 'import.nameLabel'), { exact: true }).fill(name)
+    await dialog.getByLabel(pt('accounts', 'import.fileLabel'), { exact: true })
+      .setInputFiles({ name: 'extrato.ofx', mimeType: 'application/x-ofx', buffer: Buffer.from(ofx) })
+    await dialog.getByRole('button', { name: pt('accounts', 'import.submit'), exact: true }).click()
+
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('.toast').filter({ hasText: pt('accounts', 'import.done', { imported: 2, duplicates: 0 }) })).toBeVisible()
+    const tile = page.locator('.card').filter({ has: page.getByText(name, { exact: true }) }).last()
+    // The statement's closing balance becomes the account balance.
+    await expect(tile).toContainText(brl('958,00'))
+
+    await tile.getByRole('button', { name: pt('accounts', 'manual.importMore'), exact: true }).click()
+    const again = page.getByRole('dialog')
+    await again.getByLabel(pt('accounts', 'import.fileLabel'), { exact: true })
+      .setInputFiles({ name: 'extrato.ofx', mimeType: 'application/x-ofx', buffer: Buffer.from(ofx) })
+    await again.getByRole('button', { name: pt('accounts', 'import.submit'), exact: true }).click()
+    await expect(page.locator('.toast').filter({ hasText: pt('accounts', 'import.done', { imported: 0, duplicates: 2 }) })).toBeVisible()
+
+    page.once('dialog', (confirm) => void confirm.accept())
+    await tile.getByRole('button', { name: pt('accounts', 'manual.deleteAria', { name }), exact: true }).click()
+    await expect(page.locator('.toast').filter({ hasText: pt('accounts', 'manual.deleted') })).toBeVisible()
+    await expect(page.getByText(name, { exact: true })).toHaveCount(0)
   })
 })

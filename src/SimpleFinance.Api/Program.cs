@@ -141,6 +141,9 @@ try
     // behind GET/POST/PATCH /api/goals/* -- GoalsEndpoints.cs is a thin wrapper over it.
     builder.Services.AddScoped<SimpleFinance.Infrastructure.Goals.GoalService>();
 
+    // OFX/CSV statement import into manual accounts (accounts not synced by Pluggy).
+    builder.Services.AddScoped<SimpleFinance.Infrastructure.Import.StatementImportService>();
+
     // --- Reports (07-05, RPT-01/RPT-03): ReportsService assembles all 7 reports, reusing
     // DashboardQueries/ReportQueries/RecurringService wherever a suitable aggregate already
     // exists -- ReportsEndpoints.cs is a thin wrapper over it.
