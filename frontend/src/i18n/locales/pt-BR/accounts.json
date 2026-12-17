@@ -3,7 +3,8 @@
   "updateError": "Não foi possível atualizar esta conta. Tente novamente.",
   "sections": {
     "bankAccounts": "Contas Bancárias",
-    "creditCards": "Cartões de Crédito"
+    "creditCards": "Cartões de Crédito",
+    "manual": "Contas importadas"
   },
   "hideToggle": {
     "label": "Ocultar dos totais",
@@ -23,5 +24,35 @@
     "title": "Nenhuma conta conectada ainda",
     "description": "Conecte um banco ou cartão para ver seus saldos aqui.",
     "connect": "Conectar uma instituição"
+  },
+  "manual": {
+    "badge": "Importada",
+    "badgeCard": "Cartão importado",
+    "importMore": "Importar extrato",
+    "delete": "Excluir",
+    "deleteAria": "Excluir a conta {{name}}",
+    "deleteConfirm": "Excluir a conta \"{{name}}\" e os lançamentos importados nela?",
+    "deleted": "Conta e lançamentos importados excluídos.",
+    "sectionHint": "Contas fora da Pluggy, alimentadas por extratos OFX ou CSV. Importar o mesmo extrato de novo não duplica lançamentos."
+  },
+  "import": {
+    "open": "Importar extrato OFX/CSV",
+    "title": "Importar extrato",
+    "description": "Para bancos que a Pluggy não cobre: envie o extrato OFX ou CSV exportado pelo banco. Lançamentos que já estão no app são ignorados.",
+    "accountLabel": "Conta",
+    "newAccount": "Nova conta…",
+    "nameLabel": "Nome da conta",
+    "namePlaceholder": "Ex.: Cooperativa, Conta PJ",
+    "typeLabel": "Tipo",
+    "types": {
+      "Bank": "Conta corrente",
+      "Credit": "Cartão de crédito"
+    },
+    "fileLabel": "Arquivo",
+    "fileHelp": "OFX, ou CSV com colunas de data, descrição e valor (ou entrada e saída). Até 5 MB.",
+    "invertSigns": "As compras aparecem como valores positivos no arquivo (comum em faturas de cartão)",
+    "submit": "Importar",
+    "done": "{{imported}} lançamentos importados, {{duplicates}} já existiam.",
+    "error": "Não foi possível importar o extrato. Tente novamente."
   }
 }

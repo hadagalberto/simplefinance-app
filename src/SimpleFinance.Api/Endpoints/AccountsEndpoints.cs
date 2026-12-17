@@ -4,7 +4,10 @@ using System.Security.Claims;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SimpleFinance.Application.Accounts.ToggleHide;
+using SimpleFinance.Application.Accounts.CreateManual;
 using SimpleFinance.Domain.Entities;
+using SimpleFinance.Domain.Enums;
+using SimpleFinance.Infrastructure.Import;
 using SimpleFinance.Infrastructure.Persistence;
 
 namespace SimpleFinance.Api.Endpoints;
@@ -24,7 +27,167 @@ public static class AccountsEndpoints
         var group = app.MapGroup("/api/accounts").RequireAuthorization();
         group.MapGet("", GetAccountsAsync);
         group.MapPatch("/{id:guid}/hide", ToggleAccountHideAsync);
+        group.MapPost("/manual", CreateManualAccountAsync);
+        // Bearer-token API: no cookie auth on this route, so antiforgery tokens add nothing.
+        group.MapPost("/{id:guid}/import", ImportStatementAsync).DisableAntiforgery();
+        group.MapDelete("/{id:guid}", DeleteManualAccountAsync);
     }
+
+    /// <summary>
+    /// Creates an account that is not synced by Pluggy, for statements imported from OFX or CSV.
+    /// It has no connection (ConnectionId is Guid.Empty) and a unique placeholder Pluggy id.
+    /// </summary>
+    private static async Task<IResult> CreateManualAccountAsync(
+        CreateManualAccountCommand command,
+        IValidator<CreateManualAccountCommand> validator,
+        SimpleFinanceDbContext db,
+        ClaimsPrincipal principal,
+        CancellationToken ct)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        await validator.ValidateAndThrowAsync(command, ct);
+
+        var type = Enum.Parse<AccountType>(command.Type, ignoreCase: true);
+        var now = DateTime.UtcNow;
+        var account = new Account
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId.Value,
+            ConnectionId = Guid.Empty,
+            Type = type,
+            Subtype = type == AccountType.Credit ? AccountSubtype.CreditCard : AccountSubtype.CheckingAccount,
+            Name = command.Name.Trim(),
+            Balance = command.Balance ?? 0m,
+            CurrencyCode = "BRL",
+            IsManual = true,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        account.PluggyAccountId = $"manual-{account.Id:N}";
+        db.Accounts.Add(account);
+        await db.SaveChangesAsync(ct);
+
+        var response = await LoadAccountResponsesAsync(db, a => a.Id == account.Id, ct);
+        return Results.Created($"/api/accounts/{account.Id}", response.Single());
+    }
+
+    /// <summary>
+    /// Imports an OFX or CSV statement (multipart field "file") into a manual account. Lines
+    /// already imported are skipped. "invertSigns=true" flips every amount, for card exports that
+    /// list purchases as positive numbers.
+    /// </summary>
+    private static async Task<IResult> ImportStatementAsync(
+        Guid id,
+        HttpRequest request,
+        StatementImportService importService,
+        SimpleFinanceDbContext db,
+        ClaimsPrincipal principal,
+        CancellationToken ct)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        var account = await db.Accounts.FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId.Value, ct);
+        if (account is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (!account.IsManual)
+        {
+            return ImportError("account_not_manual", "Extratos só podem ser importados em contas criadas para importação.");
+        }
+
+        if (!request.HasFormContentType)
+        {
+            return ImportError("file_required", "Envie o extrato como arquivo.");
+        }
+
+        var form = await request.ReadFormAsync(ct);
+        var file = form.Files.GetFile("file");
+        if (file is null || file.Length == 0)
+        {
+            return ImportError("file_required", "Envie o extrato como arquivo.");
+        }
+
+        if (file.Length > StatementImportService.MaxFileBytes)
+        {
+            return ImportError("file_too_large", "O arquivo passa de 5 MB.");
+        }
+
+        var invertSigns = bool.TryParse(form["invertSigns"], out var invert) && invert;
+
+        byte[] content;
+        await using (var stream = file.OpenReadStream())
+        using (var buffer = new MemoryStream((int)file.Length))
+        {
+            await stream.CopyToAsync(buffer, ct);
+            content = buffer.ToArray();
+        }
+
+        try
+        {
+            var statement = StatementImportService.Parse(content, file.FileName);
+            var result = await importService.ImportAsync(account, statement, invertSigns, ct);
+            return Results.Ok(result);
+        }
+        catch (StatementFormatException ex)
+        {
+            return ImportError(ex.Code, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Removes a manual account and its imported transactions (soft delete). Accounts synced by
+    /// Pluggy are removed with their connection instead, so they answer 400 here.
+    /// </summary>
+    private static async Task<IResult> DeleteManualAccountAsync(
+        Guid id,
+        SimpleFinanceDbContext db,
+        ClaimsPrincipal principal,
+        CancellationToken ct)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        var account = await db.Accounts.FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId.Value, ct);
+        if (account is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (!account.IsManual)
+        {
+            return ImportError("account_not_manual", "Contas da Pluggy são removidas junto com a conexão.");
+        }
+
+        var now = DateTime.UtcNow;
+        var transactions = await db.Transactions.Where(t => t.AccountId == account.Id).ToListAsync(ct);
+        foreach (var transaction in transactions)
+        {
+            transaction.DeletedAt = now;
+            transaction.UpdatedAt = now;
+        }
+        account.DeletedAt = now;
+        account.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+
+        return Results.NoContent();
+    }
+
+    private static IResult ImportError(string error, string message) =>
+        Results.BadRequest(new { error, message });
 
     private static async Task<IResult> GetAccountsAsync(
         SimpleFinanceDbContext db,
@@ -106,6 +269,7 @@ public static class AccountsEndpoints
         a.Balance,
         a.CurrencyCode,
         a.IsHidden,
+        a.IsManual,
         card is null
             ? null
             : new CreditCardResponse(
@@ -139,6 +303,7 @@ public static class AccountsEndpoints
         decimal Balance,
         string CurrencyCode,
         bool IsHidden,
+        bool IsManual,
         CreditCardResponse? CreditCard);
 
     private sealed record CreditCardResponse(

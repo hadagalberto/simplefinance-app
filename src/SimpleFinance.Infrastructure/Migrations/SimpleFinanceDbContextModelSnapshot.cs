@@ -53,6 +53,11 @@ namespace SimpleFinance.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("IsManual")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("MarketingName")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");

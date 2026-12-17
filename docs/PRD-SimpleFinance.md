@@ -196,6 +196,9 @@ O sistema soma saldos de contas (ativo) e dívidas de cartões (passivo) para co
 RF-ACC-004 — Ativar/ocultar conta
 O usuário pode ocultar uma conta específica dos totais/dashboard sem removê-la (flag `IsHidden`).
 
+RF-ACC-005 — Contas manuais e importação de extrato
+Para bancos que a Pluggy não cobre, o usuário cria uma conta manual (corrente ou cartão) e importa extratos OFX (1.x SGML ou 2.x XML) ou CSV. O CSV é reconhecido pelo cabeçalho (data, descrição e valor, ou entrada e saída; identificador e saldo opcionais), com vírgula, ponto e vírgula ou tabulação. Cada lançamento recebe um id estável (o FITID ou o identificador do arquivo, ou o conteúdo da linha), então importar o mesmo extrato de novo não duplica nada. Os lançamentos novos passam pelas regras de categorização. O saldo vem do saldo final do arquivo quando existe; senão, os lançamentos novos movem o saldo. Uma opção inverte os sinais para faturas que listam compras como valores positivos. Esta é a exceção à regra de não haver lançamento manual (§5.2): o dado continua vindo do banco, só que por arquivo.
+
 ### 6.5 Transações
 RF-TX-001 — Extrato unificado
 Lista consolidada de todas as transações de todas as contas/cartões, ordenável por data, com paginação/scroll infinito.
@@ -741,6 +744,9 @@ POST   /api/webhooks/pluggy            # receiver (público, validado)
 # Contas
 GET    /api/accounts
 PATCH  /api/accounts/{id}/hide
+POST   /api/accounts/manual             # conta para extratos importados
+POST   /api/accounts/{id}/import        # multipart: file (OFX ou CSV), invertSigns
+DELETE /api/accounts/{id}               # só contas manuais; exclusão lógica
 
 # Transações
 GET    /api/transactions               # filtros: dateFrom, dateTo, accountId, categoryId, type, search, status, amountMin, amountMax
