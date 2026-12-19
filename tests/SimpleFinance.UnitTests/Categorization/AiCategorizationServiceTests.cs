@@ -357,6 +357,32 @@ public class AiCategorizationServiceTests
     }
 
     [Fact]
+    public async Task Classify_LocalOllamaModel_EmbeddingUnavailable_SkipsKnn_AndUsesLocalLlm()
+    {
+        await using var db = CreateDbContext();
+        var userId = SeedUser(db, aiEnabled: true, categorizationEnabled: true, chatModel: "ollama/qwen2.5:7b");
+        var alimentacao = SeedCategory(db, userId, "Alimentação");
+        var txn = SeedTransaction(db, userId, "IFD*IFOOD", "iFood");
+
+        // No OpenAI embeddings (cloud cap reached): with a local model the cascade still reaches the LLM.
+        var voter = new FakeKnnCategoryVoter { Result = new KnnVote(Guid.NewGuid(), 0.99) };
+        var llm = new FakeLlmClient
+        {
+            CannedContent = $"{{\"categoryId\":\"{alimentacao}\",\"confidence\":0.8,\"rationale\":\"iFood é comida\"}}",
+        };
+        var embedding = new FakeEmbeddingClient { ThrowBudgetExceeded = true };
+
+        var result = await CreateService(db, voter, llm, embedding).ClassifyAsync(userId, txn.Id, CancellationToken.None);
+
+        Assert.Equal(ClassificationSource.Llm, result.Source);
+        Assert.Equal(alimentacao, result.CategoryId);
+        Assert.Equal("ollama/qwen2.5:7b", result.Model);
+        Assert.Equal(0, voter.CallCount);
+        Assert.Equal(1, llm.ChatCallCount);
+        await AssertTransactionUntouched(db, txn.Id);
+    }
+
+    [Fact]
     public async Task Classify_UnknownTransaction_ReturnsNone()
     {
         await using var db = CreateDbContext();

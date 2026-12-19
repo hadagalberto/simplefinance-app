@@ -112,6 +112,8 @@ Os horários dos jobs recorrentes usam UTC. [Padrão de fuso do Hangfire](https:
 | `Ai__OpenAiApiKey` | Chave bearer da OpenAI (embeddings) | Opcional. |
 | `Ai__AnthropicApiKey` | Chave da Anthropic (Claude) — usada quando o modelo começa com `claude-` | Mesmo tratamento acima. Opcional. |
 | `Ai__OpenRouterApiKey` | Chave bearer do OpenRouter — usada quando o modelo é um slug `fornecedor/modelo` | Mesmo tratamento acima. Opcional. |
+| `Ai__Ollama__BaseUrl` | Raiz do servidor Ollama local, sem `/v1` | Padrão `http://localhost:11434/`. No Compose de desenvolvimento com o perfil `ollama`, use `http://ollama:11434/`. Sem chave. |
+| `Ai__OllamaTimeoutSeconds` | Tempo máximo de uma chamada ao Ollama | Padrão `300`. Modelos locais em CPU podem levar minutos. |
 | `Ai__EmbeddingCronExpression` | Backstop noturno de embeddings | Padrão `0 3 * * *` (03:00 UTC). |
 | `Ai__CategorizationCronExpression` | Backstop noturno de categorização | Padrão `30 3 * * *` (depois dos embeddings). |
 | `Ai__AnomalyCronExpression` | Detecção noturna de anomalias | Padrão `0 4 * * *`. |
@@ -131,7 +133,7 @@ para a variável de ambiente). A API nunca devolve o valor — só se a chave ex
 A **tabela de preços** em USD por milhão de tokens (`Ai:Pricing`) é indexada pelo nome do modelo
 em `appsettings.json`. Aplique mudanças no arquivo ou no ambiente da API e reinicie o serviço.
 
-### Provedores de chat (DeepSeek, Anthropic, OpenRouter)
+### Provedores de chat (DeepSeek, Anthropic, OpenRouter, Ollama)
 
 O roteador escolhe o provedor pelo **nome do modelo** digitado em **Configurações → IA**
 (`AiChatModel` / `AiSummaryModel`). A tabela mostra exemplos de roteamento. Confirme no
@@ -139,6 +141,7 @@ provedor que o modelo está disponível para a sua conta.
 
 | Nome do modelo | Provedor | Exemplo |
 |----------------|----------|---------|
+| começa com `ollama/` | Ollama local (API compatível com OpenAI), sem chave e sem custo | `ollama/qwen2.5:7b` |
 | contém `/` (slug `fornecedor/modelo`) | OpenRouter (API compatível com OpenAI) | `openai/gpt-5` |
 | começa com `claude-` | Anthropic (SDK oficial em C#) | `claude-sonnet-5-5` |
 | qualquer outro | DeepSeek | `deepseek-chat`, `deepseek-reasoner` |
@@ -152,6 +155,22 @@ narrativas podem manter os resultados determinísticos.
 > (`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`) já têm linha de preço; para um slug
 > do OpenRouter, adicione uma linha com o preço do OpenRouter. Como `:` é o separador de seções da
 > configuração do ASP.NET, um slug com `:` (ex.: `...:free`) não pode virar chave de preço.
+
+### IA local com Ollama
+
+Para que nenhum dado saia do seu servidor, rode um modelo local com o [Ollama](https://ollama.com)
+e digite o nome dele com o prefixo `ollama/` em **Configurações → IA** (ex.: `ollama/qwen2.5:7b`).
+A tela lista os modelos instalados no servidor e avisa quando ele não responde
+(`GET /api/ai/ollama/models`).
+
+- **Sem chave e sem custo.** As chamadas ao Ollama não passam pelo teto mensal e ficam registradas
+  no uso com custo zero. Com `AiMonthlyBudgetUsd = 0`, a nuvem fica bloqueada e o Ollama continua.
+- **Modelo com ferramentas.** O assistente de chat usa chamadas de ferramenta; escolha um modelo
+  que as suporte (ex.: família `qwen2.5` ou `llama3.1`). Modelos pequenos podem errar mais.
+- **Embeddings continuam na OpenAI.** A busca semântica e o voto por vizinhos da categorização
+  usam a OpenAI; sem a chave dela (ou com o teto em 0), esses níveis são pulados e o restante funciona.
+- **Desenvolvimento:** `docker compose --profile ollama up -d` sobe um Ollama ao lado da API; depois,
+  `docker compose exec ollama ollama pull qwen2.5:7b` baixa o modelo.
 
 ### Política de custo ("caro → barato")
 

@@ -96,6 +96,23 @@ export function useAiSettings(accessToken: string) {
   })
 }
 
+/** Local AI: models installed on the self-hosted Ollama server (GET /api/ai/ollama/models). */
+export interface OllamaModelsResponse {
+  reachable: boolean
+  /** Already prefixed with "ollama/", ready to use as a model name. */
+  models: string[]
+}
+
+export function useOllamaModels(accessToken: string) {
+  return useQuery({
+    queryKey: ['ai', 'ollama', 'models'],
+    queryFn: () => apiFetch<OllamaModelsResponse>('/api/ai/ollama/models', { accessToken }),
+    enabled: !!accessToken,
+    staleTime: 60_000,
+    retry: false,
+  })
+}
+
 export function useUpdateAiSettings() {
   const queryClient = useQueryClient()
 

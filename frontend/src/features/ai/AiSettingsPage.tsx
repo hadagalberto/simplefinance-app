@@ -25,10 +25,11 @@ import { useNotificationContext } from '@/shell/toast/useNotificationContext'
 import { useAuth } from '@/features/auth/useAuth'
 import { ApiError } from '@/lib/apiClient'
 
-import { useAiSettings, useAiUsage, useUpdateAiSettings, type AiSettingsResponse } from './api'
+import { useAiSettings, useAiUsage, useOllamaModels, useUpdateAiSettings, type AiSettingsResponse } from './api'
 
 // Suggestions only — the model fields are free text. The backend picks the provider from the name:
-// claude-* → Anthropic, vendor/model slug → OpenRouter, anything else → DeepSeek.
+// ollama/* → local Ollama, claude-* → Anthropic, vendor/model slug → OpenRouter, anything else → DeepSeek.
+// The models installed on the local Ollama server are appended at runtime.
 const MODEL_SUGGESTIONS = [
   'deepseek-chat',
   'deepseek-reasoner',
@@ -198,6 +199,8 @@ export function AiSettingsPage() {
   const month = useMemo(() => currentMonth(), [])
   const settingsQuery = useAiSettings(token)
   const usageQuery = useAiUsage(token, month)
+  const ollamaQuery = useOllamaModels(token)
+  const ollamaModels = ollamaQuery.data?.models ?? []
   const updateMutation = useUpdateAiSettings()
 
   // Write-only key inputs live OUTSIDE the settings form: the API never returns the key value, so we
@@ -349,7 +352,7 @@ export function AiSettingsPage() {
               <hr />
 
               <datalist id="ai-model-suggestions">
-                {MODEL_SUGGESTIONS.map((m) => (
+                {[...MODEL_SUGGESTIONS, ...ollamaModels].map((m) => (
                   <option key={m} value={m} />
                 ))}
               </datalist>
@@ -385,6 +388,15 @@ export function AiSettingsPage() {
                   <div className="text-danger fs-xs mt-1">{form.formState.errors.aiSummaryModel.message}</div>
                 )}
                 <p className="text-muted fs-xs mt-1 mb-0">{t('models.helper')}</p>
+                {ollamaQuery.data && (
+                  <p className="text-muted fs-xs mt-1 mb-0" data-testid="ollama-status">
+                    {ollamaQuery.data.reachable
+                      ? ollamaModels.length > 0
+                        ? t('models.ollamaReady', { count: ollamaModels.length })
+                        : t('models.ollamaEmpty')
+                      : t('models.ollamaOffline')}
+                  </p>
+                )}
               </div>
 
               <div className="mb-3">

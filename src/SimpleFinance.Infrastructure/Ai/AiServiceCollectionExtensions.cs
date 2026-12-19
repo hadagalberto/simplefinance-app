@@ -8,6 +8,7 @@ using SimpleFinance.Application.Categorization;
 using SimpleFinance.Infrastructure.Ai.Assistant.Tools;
 using SimpleFinance.Infrastructure.Ai.Anthropic;
 using SimpleFinance.Infrastructure.Ai.DeepSeek;
+using SimpleFinance.Infrastructure.Ai.Ollama;
 using SimpleFinance.Infrastructure.Ai.OpenAi;
 using SimpleFinance.Infrastructure.Ai.OpenRouter;
 using SimpleFinance.Infrastructure.Ai.Routing;
@@ -201,10 +202,36 @@ public static class AiServiceCollectionExtensions
         });
         services.AddScoped<AnthropicLlmClient>();
 
+        // Ollama (local) chat — same OpenAI-compatible client shape, no key, no budget guard. Deliberately
+        // WITHOUT the standard resilience handler: its 10s attempt timeout would abort a local model that
+        // takes minutes on a CPU. The timeout is configurable (Ai:OllamaTimeoutSeconds).
+        services.AddHttpClient<OllamaLlmClient>((sp, client) =>
+        {
+            var o = sp.GetRequiredService<IOptions<AiOptions>>().Value;
+            client.BaseAddress = OllamaLlmClient.ChatBaseAddress(o.Ollama.BaseUrl);
+            client.Timeout = TimeSpan.FromSeconds(Math.Max(10, o.OllamaTimeoutSeconds));
+        });
+
+        services.AddHttpClient(OllamaLlmClient.StreamingHttpClientName, (sp, client) =>
+        {
+            var o = sp.GetRequiredService<IOptions<AiOptions>>().Value;
+            client.BaseAddress = OllamaLlmClient.ChatBaseAddress(o.Ollama.BaseUrl);
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        });
+
+        // Lists installed Ollama models for Settings → IA. Short timeout: it only answers "is it there?".
+        services.AddHttpClient<OllamaModelsService>((sp, client) =>
+        {
+            var o = sp.GetRequiredService<IOptions<AiOptions>>().Value;
+            client.BaseAddress = OllamaModelsService.ServerRoot(o.Ollama.BaseUrl);
+            client.Timeout = TimeSpan.FromSeconds(5);
+        });
+
         services.AddTransient<ILlmClient>(sp => new RoutingLlmClient(
             new Lazy<DeepSeekLlmClient>(sp.GetRequiredService<DeepSeekLlmClient>),
             new Lazy<AnthropicLlmClient>(sp.GetRequiredService<AnthropicLlmClient>),
-            new Lazy<OpenRouterLlmClient>(sp.GetRequiredService<OpenRouterLlmClient>)));
+            new Lazy<OpenRouterLlmClient>(sp.GetRequiredService<OpenRouterLlmClient>),
+            new Lazy<OllamaLlmClient>(sp.GetRequiredService<OllamaLlmClient>)));
 
         // OpenAI embeddings (AI-FND-02) — typed HttpClient, resilience ON. Key injected per request by
         // OpenAiBearerHandler (no static header).
