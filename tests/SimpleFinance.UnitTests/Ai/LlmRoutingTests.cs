@@ -22,12 +22,23 @@ public class LlmRoutingTests
     [InlineData("openai/gpt-5", AiProvider.OpenRouter)]
     [InlineData("anthropic/claude-sonnet-5-5", AiProvider.OpenRouter)]
     [InlineData("meta-llama/llama-4-maverick:free", AiProvider.OpenRouter)]
+    [InlineData("ollama/qwen2.5:7b", AiProvider.Ollama)]
+    [InlineData("  Ollama/llama3.1  ", AiProvider.Ollama)]
     [InlineData("", AiProvider.DeepSeek)]
     [InlineData(null, AiProvider.DeepSeek)]
     [InlineData("claude", AiProvider.DeepSeek)]
     public void Resolver_MapsModelNameToProvider(string? model, AiProvider expected)
     {
         Assert.Equal(expected, LlmProviderResolver.Resolve(model));
+    }
+
+    [Theory]
+    [InlineData("ollama/qwen2.5:7b", "qwen2.5:7b")]
+    [InlineData("OLLAMA/llama3.1", "llama3.1")]
+    [InlineData("llama3.1", "llama3.1")]
+    public void StripOllamaPrefix_SendsTheBareOllamaName(string model, string expected)
+    {
+        Assert.Equal(expected, LlmProviderResolver.StripOllamaPrefix(model));
     }
 
     private sealed class NamedFakeClient(string name) : ILlmClient
@@ -57,16 +68,19 @@ public class LlmRoutingTests
         var deepSeek = new NamedFakeClient("deepseek");
         var anthropic = new NamedFakeClient("anthropic");
         var openRouter = new NamedFakeClient("openrouter");
+        var ollama = new NamedFakeClient("ollama");
         var router = new RoutingLlmClient(p => p switch
         {
             AiProvider.Anthropic => anthropic,
             AiProvider.OpenRouter => openRouter,
+            AiProvider.Ollama => ollama,
             _ => deepSeek,
         });
 
         Assert.Equal("deepseek", (await router.ChatAsync(Request("deepseek-chat"), CancellationToken.None)).Content);
         Assert.Equal("anthropic", (await router.ChatAsync(Request("claude-sonnet-5-5"), CancellationToken.None)).Content);
         Assert.Equal("openrouter", (await router.ChatAsync(Request("openai/gpt-5"), CancellationToken.None)).Content);
+        Assert.Equal("ollama", (await router.ChatAsync(Request("ollama/qwen2.5:7b"), CancellationToken.None)).Content);
 
         var streamed = new List<string?>();
         await foreach (var chunk in router.ChatStreamAsync(Request("claude-opus-5-5"), CancellationToken.None))
@@ -78,6 +92,7 @@ public class LlmRoutingTests
         Assert.Equal(["deepseek-chat"], deepSeek.Calls);
         Assert.Equal(["claude-sonnet-5-5", "claude-opus-5-5"], anthropic.Calls);
         Assert.Equal(["openai/gpt-5"], openRouter.Calls);
+        Assert.Equal(["ollama/qwen2.5:7b"], ollama.Calls);
     }
 
     [Fact]

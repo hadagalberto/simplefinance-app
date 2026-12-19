@@ -47,8 +47,19 @@ services:
       Pluggy__Environment: ${Pluggy__Environment}
       Pluggy__WebhookPublicUrl: ${Pluggy__WebhookPublicUrl}
       Pluggy__WebhookSecretValue: ${Pluggy__WebhookSecretValue}
+      # Local AI: points at the optional "ollama" service below (docker compose --profile ollama up).
+      Ai__Ollama__BaseUrl: ${Ai__Ollama__BaseUrl:-http://ollama:11434/}
     ports:
       - "5080:8080"
+
+  # Optional local AI server. Only starts with `docker compose --profile ollama up -d`; pull a model
+  # with `docker compose exec ollama ollama pull qwen2.5:7b` and use "ollama/qwen2.5:7b" in Settings → IA.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
 
   # React SPA (Vite build served by nginx, see frontend/Dockerfile).
   front:
@@ -63,3 +74,4 @@ services:
 
 volumes:
   pgdata:
+  ollama:

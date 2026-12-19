@@ -119,6 +119,10 @@ Aceite: com teto = 0, nenhuma chamada cloud é feita e o app segue funcional sem
 **RF-AI-005 — Toggle global e por-feature**
 `UserSettings` guarda `AiEnabled` (mestre) + flags por feature (categorização, assistente, insights, anomalias, previsão, resumo). Feature off ⇒ job/endpoint correspondente vira no-op.
 
+**RF-AI-006 — IA local (Ollama)**
+Modelos com o prefixo `ollama/` (ex.: `ollama/qwen2.5:7b`) vão para um servidor Ollama próprio (`Ai:Ollama:BaseUrl`, API compatível com OpenAI), sem chave. Essas chamadas não saem do servidor, não passam pelo teto mensal e são registradas em `AiUsageLog` com custo zero. `GET /api/ai/ollama/models` lista os modelos instalados e diz se o servidor respondeu; a tela de IA usa a lista como sugestão. Embeddings continuam na OpenAI.
+Aceite: com teto = 0 e modelo `ollama/...`, a categorização e o assistente funcionam e nenhuma chamada vai à nuvem de chat.
+
 ### 6.2 Categorização inteligente
 **RF-AI-010 — Pipeline em cascata**
 Para transação sem categoria (ou recém-chegada), aplicar nesta ordem, parando no primeiro êxito confiante:
@@ -481,6 +485,7 @@ POST   /api/ai/summary/{id}/resend       # reenvia ao Telegram/e-mail
 GET    /api/ai/settings
 PUT    /api/ai/settings
 GET    /api/ai/usage                    # parâmetro month em YYYY-MM
+GET    /api/ai/ollama/models            # IA local: modelos instalados no Ollama e se ele responde
 ```
 Todos autenticados (JWT existente), escopados ao `UserId`. Validação FluentValidation (manual, padrão do projeto).
 

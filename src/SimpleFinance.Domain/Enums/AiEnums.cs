@@ -17,16 +17,18 @@ public enum AiFeature
 }
 
 /// <summary>
-/// Which external provider serviced a cloud call. DeepSeek, Anthropic (Claude) and OpenRouter back
+/// Which provider serviced an AI call. DeepSeek, Anthropic (Claude), OpenRouter and Ollama back
 /// chat/completions (chosen per call from the model name); OpenAi backs embeddings
-/// (text-embedding-3-small). Persisted as <c>int</c> on AiUsageLog — APPEND-ONLY, never reorder.
+/// (text-embedding-3-small). Ollama is the local, self-hosted option: its calls never leave the
+/// server and cost nothing. Persisted as <c>int</c> on AiUsageLog — APPEND-ONLY, never reorder.
 /// </summary>
 public enum AiProvider
 {
     DeepSeek,
     OpenAi,
     Anthropic,
-    OpenRouter
+    OpenRouter,
+    Ollama
 }
 
 /// <summary>
