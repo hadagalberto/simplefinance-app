@@ -27,8 +27,12 @@
   "models": {
     "chat": "Chat/categorization model",
     "summary": "Summary model",
-    "helper": "The provider is picked from the model name: names starting with \"claude-\" use Anthropic (e.g. claude-sonnet-5-5), vendor/model names use OpenRouter (e.g. openai/gpt-5) and anything else uses DeepSeek (e.g. deepseek-chat). Set the matching provider key below.",
-    "required": "Enter a model"
+    "helper": "The provider is picked from the model name: names starting with \"ollama/\" run on your Ollama server, free and without leaving your machine (e.g. ollama/qwen2.5:7b); names starting with \"claude-\" use Anthropic (e.g. claude-sonnet-5-5), vendor/model names use OpenRouter (e.g. openai/gpt-5) and anything else uses DeepSeek (e.g. deepseek-chat). Set the matching provider key below; Ollama needs no key.",
+    "required": "Enter a model",
+    "ollamaReady_one": "Local AI: Ollama answered and has {{count}} model installed, already in the suggestions.",
+    "ollamaReady_other": "Local AI: Ollama answered and has {{count}} models installed, already in the suggestions.",
+    "ollamaEmpty": "Local AI: Ollama answered but has no models yet. Pull one with \"ollama pull qwen2.5:7b\".",
+    "ollamaOffline": "Local AI: the Ollama server did not answer. It is optional; see the README to turn it on."
   },
   "language": {
     "label": "AI language",

@@ -10,6 +10,7 @@ using SimpleFinance.Domain.Enums;
 using SimpleFinance.Infrastructure.Ai;
 using SimpleFinance.Infrastructure.Ai.Assistant;
 using SimpleFinance.Infrastructure.Ai.Insights;
+using SimpleFinance.Infrastructure.Ai.Ollama;
 using SimpleFinance.Infrastructure.Jobs;
 using SimpleFinance.Infrastructure.Notifications;
 using SimpleFinance.Infrastructure.Persistence;
@@ -34,6 +35,9 @@ public static class AiEndpoints
         group.MapGet("settings", GetSettingsAsync);
         group.MapPut("settings", UpdateSettingsAsync);
         group.MapGet("usage", GetUsageAsync);
+
+        // Local AI: which models the self-hosted Ollama server has, and whether it answers at all.
+        group.MapGet("ollama/models", GetOllamaModelsAsync);
 
         // AI-CAT-05/06: the suggestion review queue + on-demand backlog run.
         group.MapGet("suggestions", GetSuggestionsAsync);
@@ -534,6 +538,20 @@ public static class AiEndpoints
         insight.DataJson,
         insight.Status.ToString(),
         insight.CreatedAt);
+
+    private static async Task<IResult> GetOllamaModelsAsync(
+        OllamaModelsService ollama,
+        ClaimsPrincipal principal,
+        CancellationToken ct)
+    {
+        if (GetUserId(principal) is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        var result = await ollama.ListAsync(ct);
+        return Results.Ok(result);
+    }
 
     private static async Task<IResult> GetSettingsAsync(
         AiSettingsService settingsService,

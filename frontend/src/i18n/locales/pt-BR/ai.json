@@ -27,8 +27,12 @@
   "models": {
     "chat": "Modelo de chat/categorização",
     "summary": "Modelo de resumo",
-    "helper": "O provedor é escolhido pelo nome do modelo: nomes que começam com \"claude-\" usam a Anthropic (ex.: claude-sonnet-5-5), nomes no formato fornecedor/modelo usam o OpenRouter (ex.: openai/gpt-5) e os demais usam a DeepSeek (ex.: deepseek-chat). Configure a chave do provedor correspondente abaixo.",
-    "required": "Informe um modelo"
+    "helper": "O provedor é escolhido pelo nome do modelo: nomes que começam com \"ollama/\" rodam no seu servidor Ollama, sem custo e sem sair da sua máquina (ex.: ollama/qwen2.5:7b); nomes que começam com \"claude-\" usam a Anthropic (ex.: claude-sonnet-5-5), nomes no formato fornecedor/modelo usam o OpenRouter (ex.: openai/gpt-5) e os demais usam a DeepSeek (ex.: deepseek-chat). Configure a chave do provedor correspondente abaixo; o Ollama não precisa de chave.",
+    "required": "Informe um modelo",
+    "ollamaReady_one": "IA local: o Ollama respondeu e tem {{count}} modelo instalado, já listado nas sugestões.",
+    "ollamaReady_other": "IA local: o Ollama respondeu e tem {{count}} modelos instalados, já listados nas sugestões.",
+    "ollamaEmpty": "IA local: o Ollama respondeu, mas ainda não tem modelos. Baixe um com \"ollama pull qwen2.5:7b\".",
+    "ollamaOffline": "IA local: o servidor Ollama não respondeu. Ele é opcional; veja o README para ativar."
   },
   "language": {
     "label": "Idioma da IA",

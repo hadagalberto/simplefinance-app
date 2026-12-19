@@ -315,3 +315,13 @@ test.describe('statement import', () => {
     await expect(page.getByText(name, { exact: true })).toHaveCount(0)
   })
 })
+
+test('AI settings list the models installed on the local Ollama server', async ({ appPage }) => {
+  await appPage.route('**/api/ai/ollama/models', (route) => route.fulfill({
+    json: { reachable: true, models: ['ollama/llama3.1:latest', 'ollama/qwen2.5:7b'] },
+  }))
+  await appPage.goto('/settings/ai')
+  await expect(appPage.getByTestId('ollama-status'))
+    .toHaveText('IA local: o Ollama respondeu e tem 2 modelos instalados, já listados nas sugestões.')
+  await expect(appPage.locator('#ai-model-suggestions option[value="ollama/qwen2.5:7b"]')).toHaveCount(1)
+})

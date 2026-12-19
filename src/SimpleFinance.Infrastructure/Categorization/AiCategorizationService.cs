@@ -11,6 +11,7 @@ using SimpleFinance.Application.Sync;
 using SimpleFinance.Domain.Entities;
 using SimpleFinance.Domain.Enums;
 using SimpleFinance.Infrastructure.Ai;
+using SimpleFinance.Infrastructure.Ai.Routing;
 using SimpleFinance.Infrastructure.Persistence;
 
 namespace SimpleFinance.Infrastructure.Categorization;
@@ -112,7 +113,22 @@ public sealed class AiCategorizationService : IAiCategorizationService
         try
         {
             // --- Level 3: kNN vote over the user's trusted labels ---
-            var query = await GetQueryVectorAsync(userId, txn, ct);
+            // With a local Ollama chat model the embeddings (OpenAI) are optional: when they are
+            // unavailable (no OpenAI key, or the cloud cap is reached) skip straight to the local LLM
+            // instead of giving up, since that call is free and never leaves the server.
+            var localLlm = LlmProviderResolver.Resolve(settings!.AiChatModel) == AiProvider.Ollama;
+            Vector? query;
+            try
+            {
+                query = await GetQueryVectorAsync(userId, txn, ct);
+            }
+            catch (Exception ex) when (localLlm && ex is AiBudgetExceededException or HttpRequestException)
+            {
+                _logger.LogInformation(
+                    "AiCategorizationService skipped the embedding vote for transaction {TransactionId} (embeddings unavailable); using the local model.",
+                    transactionId);
+                query = null;
+            }
             if (query is not null)
             {
                 var vote = await _voter.VoteAsync(userId, txn.Id, query, KnnNeighbors, ProximityFloorSim, ct);

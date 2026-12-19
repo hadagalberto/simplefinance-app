@@ -75,13 +75,25 @@ public abstract class OpenAiCompatibleLlmClient : ILlmClient
     /// </summary>
     protected virtual JsonSerializerOptions? SerializerOptions => null;
 
+    /// <summary>
+    /// Whether calls go through the monthly budget guard. True for every cloud provider; a local
+    /// provider (Ollama) costs nothing and never leaves the server, so it skips the cloud cap.
+    /// </summary>
+    protected virtual bool EnforcesBudget => true;
+
+    /// <summary>The model name sent on the wire. Defaults to the request's name verbatim.</summary>
+    protected virtual string WireModelName(string model) => model;
+
     public async Task<LlmResult> ChatAsync(LlmChatRequest request, CancellationToken ct)
     {
         var userId = await ResolveUserIdAsync(ct);
 
         // 1. redact every outbound string, then 2. budget-check — both BEFORE any HTTP send.
         var wireRequest = BuildWireRequest(request, stream: false, includeUsage: false);
-        await _budgetGuard.EnsureWithinBudgetAsync(userId, ct);
+        if (EnforcesBudget)
+        {
+            await _budgetGuard.EnsureWithinBudgetAsync(userId, ct);
+        }
 
         // 3. send
         using var response = await _httpClient.PostAsJsonAsync(ChatCompletionsPath, wireRequest, SerializerOptions, ct);
@@ -112,7 +124,10 @@ public abstract class OpenAiCompatibleLlmClient : ILlmClient
 
         // Same invariant as ChatAsync: redact (in BuildWireRequest) + budget-check before the stream opens.
         var wireRequest = BuildWireRequest(request, stream: true, includeUsage: true);
-        await _budgetGuard.EnsureWithinBudgetAsync(userId, ct);
+        if (EnforcesBudget)
+        {
+            await _budgetGuard.EnsureWithinBudgetAsync(userId, ct);
+        }
 
         // Separate relaxed-timeout client — the standard resilience total-request timeout aborts SSE.
         var streamingClient = _httpClientFactory.CreateClient(StreamingClientName);
@@ -205,7 +220,7 @@ public abstract class OpenAiCompatibleLlmClient : ILlmClient
             .ToList();
 
         return new DeepSeekChatRequest(
-            Model: request.Model,
+            Model: WireModelName(request.Model),
             Messages: messages,
             Stream: stream,
             Tools: tools,
