@@ -171,6 +171,136 @@ public class AccountsEndpointsTests
         Assert.False(untouched.IsHidden);
     }
 
+    [Fact]
+    public async Task SetScope_Business_ReturnsUpdatedResource_AndPersists()
+    {
+        using var factory = new AccountsApiFactory();
+        using var client = factory.CreateClient();
+        var (accessToken, userId) = await SetupAndLoginAsync(client);
+
+        var connection = await SeedConnectionAsync(factory, userId, "Bank Co", "item-scope");
+        var account = await SeedAccountAsync(
+            factory, userId, connection.Id, AccountType.Bank, AccountSubtype.CheckingAccount, "Conta PJ", balance: 500m);
+
+        var list = await (await client.SendAsync(AuthedGet("/api/accounts", accessToken))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Personal", list[0].GetProperty("scope").GetString());
+
+        var response = await client.SendAsync(
+            AuthedPatch($"/api/accounts/{account.Id}/scope", accessToken, new { scope = "business" }));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Business", body.GetProperty("scope").GetString());
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SimpleFinanceDbContext>();
+        Assert.Equal(AccountScope.Business, (await db.Accounts.SingleAsync(a => a.Id == account.Id)).Scope);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("company")]
+    [InlineData("")]
+    public async Task SetScope_InvalidValue_Returns400(string value)
+    {
+        using var factory = new AccountsApiFactory();
+        using var client = factory.CreateClient();
+        var (accessToken, userId) = await SetupAndLoginAsync(client);
+        var connection = await SeedConnectionAsync(factory, userId, "Bank Co", "item-scope-bad");
+        var account = await SeedAccountAsync(
+            factory, userId, connection.Id, AccountType.Bank, AccountSubtype.CheckingAccount, "Conta", balance: 1m);
+
+        var response = await client.SendAsync(
+            AuthedPatch($"/api/accounts/{account.Id}/scope", accessToken, new { scope = value }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SetScope_UnknownAccount_Returns404()
+    {
+        using var factory = new AccountsApiFactory();
+        using var client = factory.CreateClient();
+        var (accessToken, _) = await SetupAndLoginAsync(client);
+
+        var response = await client.SendAsync(
+            AuthedPatch($"/api/accounts/{Guid.NewGuid()}/scope", accessToken, new { scope = "Business" }));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TransactionsList_ScopeFilter_KeepsOnlyThatScopesAccounts()
+    {
+        using var factory = new AccountsApiFactory();
+        using var client = factory.CreateClient();
+        var (accessToken, userId) = await SetupAndLoginAsync(client);
+        var connection = await SeedConnectionAsync(factory, userId, "Bank Co", "item-scope-txn");
+        var personal = await SeedAccountAsync(
+            factory, userId, connection.Id, AccountType.Bank, AccountSubtype.CheckingAccount, "Pessoal", balance: 0m);
+        var business = await SeedAccountAsync(
+            factory, userId, connection.Id, AccountType.Bank, AccountSubtype.CheckingAccount, "Empresa", balance: 0m);
+
+        using (var seed = factory.Services.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<SimpleFinanceDbContext>();
+            (await db.Accounts.SingleAsync(a => a.Id == business.Id)).Scope = AccountScope.Business;
+            var now = DateTime.UtcNow;
+            foreach (var (accountId, description) in new[] { (personal.Id, "Mercado"), (business.Id, "Fornecedor") })
+            {
+                db.Transactions.Add(new Transaction
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    AccountId = accountId,
+                    PluggyTransactionId = $"txn-{Guid.NewGuid():N}",
+                    Date = now,
+                    Description = description,
+                    Amount = -10m,
+                    Type = TransactionType.Debit,
+                    CurrencyCode = "BRL",
+                    Status = TransactionStatus.Posted,
+                    CategorySource = CategorySource.SystemMapping,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                });
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        async Task<List<string>> DescriptionsAsync(string query)
+        {
+            var response = await client.SendAsync(AuthedGet($"/api/transactions{query}", accessToken));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            return body.GetProperty("items").EnumerateArray()
+                .Select(i => i.GetProperty("description").GetString()!)
+                .Order()
+                .ToList();
+        }
+
+        Assert.Equal(["Fornecedor", "Mercado"], await DescriptionsAsync(""));
+        Assert.Equal(["Fornecedor"], await DescriptionsAsync("?scope=Business"));
+        Assert.Equal(["Mercado"], await DescriptionsAsync("?scope=personal"));
+
+        var invalid = await client.SendAsync(AuthedGet("/api/transactions?scope=pj", accessToken));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Fact]
+    public async Task DashboardSummary_InvalidScope_Returns400()
+    {
+        using var factory = new AccountsApiFactory();
+        using var client = factory.CreateClient();
+        var (accessToken, _) = await SetupAndLoginAsync(client);
+
+        var response = await client.SendAsync(
+            AuthedGet("/api/dashboard/summary?dateFrom=2026-12-01&dateTo=2026-12-31&scope=2", accessToken));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private static async Task<(string AccessToken, Guid UserId)> SetupAndLoginAsync(HttpClient client)
     {
         await client.PostAsJsonAsync("/api/auth/setup", new { name = "Owner", email = SetupEmail, password = SetupPassword });

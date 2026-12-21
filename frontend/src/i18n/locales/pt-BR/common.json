@@ -29,5 +29,11 @@
     "amountPositive": "Informe um valor maior que zero",
     "iconRequired": "Escolha um ícone",
     "colorRequired": "Escolha uma cor"
+  },
+  "scope": {
+    "label": "Ver finanças",
+    "all": "Tudo",
+    "Personal": "Pessoal (PF)",
+    "Business": "Empresa (PJ)"
   }
 }

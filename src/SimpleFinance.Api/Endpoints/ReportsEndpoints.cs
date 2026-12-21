@@ -33,6 +33,7 @@ public static class ReportsEndpoints
     private static async Task<IResult> GetSpendingByCategoryAsync(
         DateTime? dateFrom,
         DateTime? dateTo,
+        string? scope,
         ReportsService reportsService,
         HttpRequest request,
         ClaimsPrincipal principal,
@@ -49,14 +50,20 @@ public static class ReportsEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
+        if (!QueryScope.TryParse(scope, out var accountScope))
+        {
+            return QueryScope.Invalid();
+        }
+
         var result = await reportsService.GetSpendingByCategoryAsync(
-            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct, accountScope);
         return Results.Ok(result);
     }
 
     private static async Task<IResult> GetIncomeExpenseAsync(
         DateTime? dateFrom,
         DateTime? dateTo,
+        string? scope,
         ReportsService reportsService,
         HttpRequest request,
         ClaimsPrincipal principal,
@@ -73,8 +80,13 @@ public static class ReportsEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
+        if (!QueryScope.TryParse(scope, out var accountScope))
+        {
+            return QueryScope.Invalid();
+        }
+
         var result = await reportsService.GetIncomeExpenseAsync(
-            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct, accountScope);
         return Results.Ok(result);
     }
 
@@ -103,6 +115,7 @@ public static class ReportsEndpoints
     private static async Task<IResult> GetCashFlowByAccountAsync(
         DateTime? dateFrom,
         DateTime? dateTo,
+        string? scope,
         ReportsService reportsService,
         HttpRequest request,
         ClaimsPrincipal principal,
@@ -119,14 +132,20 @@ public static class ReportsEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
+        if (!QueryScope.TryParse(scope, out var accountScope))
+        {
+            return QueryScope.Invalid();
+        }
+
         var result = await reportsService.GetCashFlowByAccountAsync(
-            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct, accountScope);
         return Results.Ok(result);
     }
 
     private static async Task<IResult> GetCardStatementsAsync(
         DateTime? dateFrom,
         DateTime? dateTo,
+        string? scope,
         ReportsService reportsService,
         HttpRequest request,
         ClaimsPrincipal principal,
@@ -143,8 +162,13 @@ public static class ReportsEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
+        if (!QueryScope.TryParse(scope, out var accountScope))
+        {
+            return QueryScope.Invalid();
+        }
+
         var result = await reportsService.GetCardStatementsAsync(
-            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct, accountScope);
         return Results.Ok(result);
     }
 

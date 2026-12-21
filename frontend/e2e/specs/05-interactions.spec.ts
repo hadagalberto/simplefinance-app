@@ -315,3 +315,19 @@ test.describe('statement import', () => {
     await expect(page.getByText(name, { exact: true })).toHaveCount(0)
   })
 })
+
+test('the PF/PJ switch narrows the transaction list to business accounts', async ({ appPage }) => {
+  await appPage.route('**/api/accounts', async (route) => {
+    const response = await route.fetch()
+    const accounts = (await response.json()) as Array<Record<string, unknown>>
+    if (accounts.length > 0) accounts[0] = { ...accounts[0], scope: 'Business' }
+    await route.fulfill({ response, json: accounts })
+  })
+  await appPage.goto('/transactions')
+  const scoped = appPage.waitForRequest((request) =>
+    request.url().includes('/api/transactions?') && request.url().includes('scope=Business'))
+  await appPage.getByTestId('scope-selector').getByRole('button', { name: 'Empresa (PJ)' }).click()
+  await scoped
+  await expect(appPage.getByTestId('scope-selector').getByRole('button', { name: 'Empresa (PJ)' }))
+    .toHaveAttribute('aria-pressed', 'true')
+})

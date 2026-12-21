@@ -37,4 +37,10 @@ public class Account : UserOwnedEntity
     /// Pluggy connection: ConnectionId is <see cref="Guid.Empty"/> and sync never touches it.
     /// </summary>
     public bool IsManual { get; set; }
+
+    /// <summary>
+    /// Personal (PF) or business (PJ). Set by the user on the Accounts page; sync never changes it,
+    /// and a new account starts as <see cref="AccountScope.Personal"/>.
+    /// </summary>
+    public AccountScope Scope { get; set; } = AccountScope.Personal;
 }

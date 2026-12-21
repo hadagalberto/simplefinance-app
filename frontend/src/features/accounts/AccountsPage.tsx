@@ -16,6 +16,7 @@ import {
   useToggleAccountHideMutation,
   type AccountResponse,
 } from './api'
+import { AccountScopeSelect } from './AccountScopeSelect'
 import { ImportStatementDialog } from './ImportStatementDialog'
 
 function formatShortDate(dateString: string | null): string {
@@ -99,6 +100,11 @@ function AccountTile({
                     {t(account.type === 'Credit' ? 'manual.badgeCard' : 'manual.badge')}
                   </Badge>
                 )}
+                {account.scope === 'Business' && (
+                  <Badge bg="info" className="ms-2 align-middle">
+                    {t('scope.badge')}
+                  </Badge>
+                )}
               </p>
               <p className="text-muted mb-0">{account.numberMasked ?? account.name}</p>
             </div>
@@ -114,6 +120,7 @@ function AccountTile({
             </div>
           </div>
           <MoneyText amount={account.balance} variant="neutral" showSign={false} className="fs-3 fw-semibold" />
+          <AccountScopeSelect account={account} />
           {account.isManual && (
             <div className="d-flex gap-2 mt-3">
               <Button size="sm" variant="outline-primary" onClick={() => onImport?.(account.id)}>
@@ -156,7 +163,14 @@ function CreditCardTile({ account }: { account: AccountResponse }) {
       <Card className="h-100">
         <CardBody>
           <div className="mb-3">
-            <p className="fw-semibold mb-1">{account.institutionName ?? account.name}</p>
+            <p className="fw-semibold mb-1">
+              {account.institutionName ?? account.name}
+              {account.scope === 'Business' && (
+                <Badge bg="info" className="ms-2 align-middle">
+                  {t('scope.badge')}
+                </Badge>
+              )}
+            </p>
             <p className="text-muted mb-0">{account.numberMasked ?? account.name}</p>
           </div>
 
@@ -202,6 +216,7 @@ function CreditCardTile({ account }: { account: AccountResponse }) {
             <span>{t('creditCard.closes', { date: formatShortDate(creditCard.balanceCloseDate) })}</span>
             <span>{t('creditCard.due', { date: formatShortDate(creditCard.balanceDueDate) })}</span>
           </div>
+          <AccountScopeSelect account={account} />
         </CardBody>
       </Card>
     </Col>

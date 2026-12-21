@@ -20,6 +20,7 @@ import {
   useSpendingByCategoryQuery,
   useUpcomingDueDatesQuery,
 } from '@/features/dashboard/api'
+import { ScopeSelector } from '@/features/scope/ScopeSelector'
 import { PeriodSelector, thisMonthPeriod, type DashboardPeriod } from '@/features/dashboard/PeriodSelector'
 import { UpcomingDueDateRow } from '@/features/dashboard/UpcomingDueDateRow'
 
@@ -74,7 +75,10 @@ export function DashboardPage() {
     <>
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
         <h4 className="mb-0">{t('pageTitle')}</h4>
-        <PeriodSelector value={period} onChange={setPeriod} />
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <ScopeSelector />
+          <PeriodSelector value={period} onChange={setPeriod} />
+        </div>
       </div>
 
       <AiInsightStrip />

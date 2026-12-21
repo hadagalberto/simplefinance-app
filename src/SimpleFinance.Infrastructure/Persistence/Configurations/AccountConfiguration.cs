@@ -43,6 +43,9 @@ public class AccountConfiguration : IEntityTypeConfiguration<Account>
         builder.Property(a => a.IsManual)
             .HasDefaultValue(false);
 
+        // Existing rows become Personal (0) when the column is added.
+        builder.Property(a => a.Scope);
+
         builder.HasIndex(a => a.UserId);
         builder.HasIndex(a => a.ConnectionId);
     }

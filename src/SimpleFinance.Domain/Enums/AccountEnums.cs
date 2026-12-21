@@ -27,3 +27,14 @@ public enum CreditCardStatus
     Blocked,
     Cancelled
 }
+
+/// <summary>
+/// Whose money an account holds: the person's own (PF, pessoa física) or their business's (PJ,
+/// pessoa jurídica). Transactions belong to the scope of their account. The dashboard, reports and
+/// the transaction list can be narrowed to one scope. Persisted as <c>int</c> — APPEND-ONLY.
+/// </summary>
+public enum AccountScope
+{
+    Personal = 0,
+    Business = 1
+}

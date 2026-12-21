@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
 import { apiFetch } from '@/lib/apiClient'
+import { scopeQuery, useScopeView } from '@/features/scope/accountScope'
 import { buildTransactionsQueryString, type TransactionFilters } from '@/features/transactions/filters'
 
 /**
@@ -73,11 +74,12 @@ export interface Category {
 }
 
 export function useTransactionsQuery(accessToken: string, filters: TransactionFilters, page: number) {
+  const scope = useScopeView()
   return useQuery({
-    queryKey: ['transactions', filters, page],
+    queryKey: ['transactions', filters, page, scope],
     queryFn: () =>
       apiFetch<TransactionsPageResponse>(
-        `/api/transactions?${buildTransactionsQueryString(filters, page)}`,
+        `/api/transactions?${buildTransactionsQueryString(filters, page)}${scopeQuery(scope)}`,
         { accessToken }
       ),
     enabled: !!accessToken,

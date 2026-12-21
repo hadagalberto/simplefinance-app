@@ -80,6 +80,9 @@ namespace SimpleFinance.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<int>("Scope")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Subtype")
                         .HasColumnType("integer");
 

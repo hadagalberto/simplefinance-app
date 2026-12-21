@@ -39,6 +39,8 @@ export interface AccountResponse {
   isHidden: boolean
   /** Created for imported OFX/CSV statements; not synced by Pluggy. */
   isManual: boolean
+  /** Personal (PF) or business (PJ) money; drives the dashboard/reports/transactions scope switch. */
+  scope: 'Personal' | 'Business'
   creditCard: CreditCardResponse | null
 }
 
@@ -53,6 +55,23 @@ export function useAccountsQuery(accessToken: string) {
     queryKey: ['accounts', accessToken],
     queryFn: () => apiFetch<AccountResponse[]>('/api/accounts', { accessToken }),
     enabled: !!accessToken,
+  })
+}
+
+export function useSetAccountScopeMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ accessToken, id, scope }: { accessToken: string; id: string; scope: 'Personal' | 'Business' }) =>
+      apiFetch<AccountResponse>(`/api/accounts/${id}/scope`, {
+        method: 'PATCH',
+        body: { scope },
+        accessToken,
+      }),
+    onSuccess: () => {
+      // Every scoped total changes when an account moves between PF and PJ.
+      void queryClient.invalidateQueries()
+    },
   })
 }
 

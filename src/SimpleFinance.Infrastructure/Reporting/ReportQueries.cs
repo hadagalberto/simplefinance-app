@@ -39,8 +39,13 @@ public sealed class ReportQueries(IDbConnectionFactory connectionFactory) : ITop
     /// INNER JOIN to Transactions, so an account with zero matching transactions in the period
     /// simply doesn't appear in the result -- the caller only sees accounts with actual activity.
     /// </summary>
+    public Task<IReadOnlyList<CashFlowByAccountRow>> GetCashFlowByAccountAsync(
+        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct) =>
+        GetCashFlowByAccountAsync(userId, periodStart, periodEnd, scope: null, ct);
+
+    /// <summary>Cash flow by account, optionally only for the accounts of one <see cref="AccountScope"/>.</summary>
     public async Task<IReadOnlyList<CashFlowByAccountRow>> GetCashFlowByAccountAsync(
-        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct)
+        Guid userId, DateTime periodStart, DateTime periodEnd, AccountScope? scope, CancellationToken ct)
     {
         const string sql = """
             SELECT
@@ -62,6 +67,7 @@ public sealed class ReportQueries(IDbConnectionFactory connectionFactory) : ITop
             WHERE a."UserId" = @UserId
               AND a."IsHidden" = false
               AND a."DeletedAt" IS NULL
+              AND (@Scope IS NULL OR a."Scope" = @Scope)
             GROUP BY a."Id", a."Name"
             ORDER BY a."Name";
             """;
@@ -74,6 +80,7 @@ public sealed class ReportQueries(IDbConnectionFactory connectionFactory) : ITop
             DebitType = (int)TransactionType.Debit,
             TxnCreditType = (int)TransactionType.Credit,
             PostedStatus = (int)TransactionStatus.Posted,
+            Scope = (int?)scope,
         };
 
         using var connection = connectionFactory.CreateConnection();
@@ -95,8 +102,13 @@ public sealed class ReportQueries(IDbConnectionFactory connectionFactory) : ITop
     /// schema. Like GetCashFlowByAccountAsync, a card with zero matching transactions in the
     /// period simply doesn't appear (INNER JOIN to Transactions).
     /// </summary>
+    public Task<IReadOnlyList<CardStatementRow>> GetCardStatementsByMonthAsync(
+        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct) =>
+        GetCardStatementsByMonthAsync(userId, periodStart, periodEnd, scope: null, ct);
+
+    /// <summary>Card statements by month, optionally only for the cards of one <see cref="AccountScope"/>.</summary>
     public async Task<IReadOnlyList<CardStatementRow>> GetCardStatementsByMonthAsync(
-        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct)
+        Guid userId, DateTime periodStart, DateTime periodEnd, AccountScope? scope, CancellationToken ct)
     {
         const string sql = """
             SELECT
@@ -121,6 +133,7 @@ public sealed class ReportQueries(IDbConnectionFactory connectionFactory) : ITop
               AND a."Type" = @AcctCreditType
               AND a."IsHidden" = false
               AND a."DeletedAt" IS NULL
+              AND (@Scope IS NULL OR a."Scope" = @Scope)
             GROUP BY a."Id", a."Name", EXTRACT(YEAR FROM t."Date"), EXTRACT(MONTH FROM t."Date"),
                      ccd."CreditLimit", ccd."BalanceDueDate"
             ORDER BY a."Name", "Year", "Month";
@@ -133,6 +146,7 @@ public sealed class ReportQueries(IDbConnectionFactory connectionFactory) : ITop
             PeriodEnd = periodEnd,
             PostedStatus = (int)TransactionStatus.Posted,
             AcctCreditType = (int)AccountType.Credit,
+            Scope = (int?)scope,
         };
 
         using var connection = connectionFactory.CreateConnection();
