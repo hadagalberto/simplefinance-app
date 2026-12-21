@@ -33,6 +33,7 @@ public static class DashboardEndpoints
     private static async Task<IResult> GetSummaryAsync(
         DateTime? dateFrom,
         DateTime? dateTo,
+        string? scope,
         DashboardService dashboardService,
         HttpRequest request,
         ClaimsPrincipal principal,
@@ -49,14 +50,20 @@ public static class DashboardEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
+        if (!QueryScope.TryParse(scope, out var accountScope))
+        {
+            return QueryScope.Invalid();
+        }
+
         var result = await dashboardService.GetSummaryAsync(
-            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct, accountScope);
         return Results.Ok(result);
     }
 
     private static async Task<IResult> GetSpendingByCategoryAsync(
         DateTime? dateFrom,
         DateTime? dateTo,
+        string? scope,
         DashboardService dashboardService,
         HttpRequest request,
         ClaimsPrincipal principal,
@@ -73,13 +80,19 @@ public static class DashboardEndpoints
             return Results.BadRequest(new { error = "dateFrom and dateTo are required." });
         }
 
+        if (!QueryScope.TryParse(scope, out var accountScope))
+        {
+            return QueryScope.Invalid();
+        }
+
         var result = await dashboardService.GetSpendingByCategoryAsync(
-            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct);
+            userId.Value, QueryDates.AsUtc(dateFrom.Value), QueryDates.InclusiveEnd(request, dateTo.Value), ct, accountScope);
         return Results.Ok(result);
     }
 
     // 05-UI-SPEC.md: fixed 6-month range, no user toggle in this phase.
     private static async Task<IResult> GetIncomeExpenseAsync(
+        string? scope,
         DashboardService dashboardService,
         ClaimsPrincipal principal,
         CancellationToken ct)
@@ -90,7 +103,12 @@ public static class DashboardEndpoints
             return Results.Unauthorized();
         }
 
-        var result = await dashboardService.GetIncomeExpenseAsync(userId.Value, monthsBack: 6, ct);
+        if (!QueryScope.TryParse(scope, out var accountScope))
+        {
+            return QueryScope.Invalid();
+        }
+
+        var result = await dashboardService.GetIncomeExpenseAsync(userId.Value, monthsBack: 6, ct, accountScope);
         return Results.Ok(result);
     }
 

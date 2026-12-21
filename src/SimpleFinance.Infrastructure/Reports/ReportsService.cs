@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SimpleFinance.Application.Common;
 using SimpleFinance.Domain.Entities;
+using SimpleFinance.Domain.Enums;
 using SimpleFinance.Infrastructure.Persistence;
 using SimpleFinance.Infrastructure.Recurring;
 using SimpleFinance.Infrastructure.Reporting;
@@ -31,13 +32,13 @@ public sealed class ReportsService(
 {
     /// <summary>Reuses DashboardQueries.GetCategorySpendAsync verbatim.</summary>
     public Task<IReadOnlyList<CategorySpend>> GetSpendingByCategoryAsync(
-        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct) =>
-        dashboardQueries.GetCategorySpendAsync(userId, periodStart, periodEnd, ct);
+        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct, AccountScope? scope = null) =>
+        dashboardQueries.GetCategorySpendAsync(userId, periodStart, periodEnd, scope, ct);
 
     /// <summary>Reuses DashboardQueries.GetIncomeExpenseByMonthAsync verbatim.</summary>
     public Task<IReadOnlyList<MonthlyIncomeExpense>> GetIncomeExpenseAsync(
-        Guid userId, DateTime rangeStart, DateTime rangeEnd, CancellationToken ct) =>
-        dashboardQueries.GetIncomeExpenseByMonthAsync(userId, rangeStart, rangeEnd, ct);
+        Guid userId, DateTime rangeStart, DateTime rangeEnd, CancellationToken ct, AccountScope? scope = null) =>
+        dashboardQueries.GetIncomeExpenseByMonthAsync(userId, rangeStart, rangeEnd, scope, ct);
 
     /// <summary>Mirrors NetWorthService.GetEvolutionAsync's exact range computation
     /// (rangeStart = UtcNow - days), delegating directly to the already-existing
@@ -50,13 +51,13 @@ public sealed class ReportsService(
 
     /// <summary>Reuses ReportQueries.GetCashFlowByAccountAsync verbatim (RPT-03).</summary>
     public Task<IReadOnlyList<CashFlowByAccountRow>> GetCashFlowByAccountAsync(
-        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct) =>
-        reportQueries.GetCashFlowByAccountAsync(userId, periodStart, periodEnd, ct);
+        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct, AccountScope? scope = null) =>
+        reportQueries.GetCashFlowByAccountAsync(userId, periodStart, periodEnd, scope, ct);
 
     /// <summary>Reuses ReportQueries.GetCardStatementsByMonthAsync verbatim (RPT-03).</summary>
     public Task<IReadOnlyList<CardStatementRow>> GetCardStatementsAsync(
-        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct) =>
-        reportQueries.GetCardStatementsByMonthAsync(userId, periodStart, periodEnd, ct);
+        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct, AccountScope? scope = null) =>
+        reportQueries.GetCardStatementsByMonthAsync(userId, periodStart, periodEnd, scope, ct);
 
     /// <summary>Reuses RecurringService.GetRecurringAsync verbatim -- never re-queries
     /// RecurringTransactions directly.</summary>

@@ -5,6 +5,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SimpleFinance.Application.Accounts.ToggleHide;
 using SimpleFinance.Application.Accounts.CreateManual;
+using SimpleFinance.Application.Accounts.SetScope;
 using SimpleFinance.Domain.Entities;
 using SimpleFinance.Domain.Enums;
 using SimpleFinance.Infrastructure.Import;
@@ -27,6 +28,7 @@ public static class AccountsEndpoints
         var group = app.MapGroup("/api/accounts").RequireAuthorization();
         group.MapGet("", GetAccountsAsync);
         group.MapPatch("/{id:guid}/hide", ToggleAccountHideAsync);
+        group.MapPatch("/{id:guid}/scope", SetAccountScopeAsync);
         group.MapPost("/manual", CreateManualAccountAsync);
         // Bearer-token API: no cookie auth on this route, so antiforgery tokens add nothing.
         group.MapPost("/{id:guid}/import", ImportStatementAsync).DisableAntiforgery();
@@ -65,6 +67,9 @@ public static class AccountsEndpoints
             Balance = command.Balance ?? 0m,
             CurrencyCode = "BRL",
             IsManual = true,
+            Scope = command.Scope is not null && AccountScopeText.TryParse(command.Scope, out var scope)
+                ? scope
+                : AccountScope.Personal,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -239,6 +244,41 @@ public static class AccountsEndpoints
         return Results.Ok(response.Single());
     }
 
+    /// <summary>
+    /// Marks an account as personal (PF) or business (PJ). Works for synced and manual accounts;
+    /// sync never overwrites it. Its transactions follow the account in every scoped view.
+    /// </summary>
+    private static async Task<IResult> SetAccountScopeAsync(
+        Guid id,
+        SetAccountScopeCommand command,
+        IValidator<SetAccountScopeCommand> validator,
+        SimpleFinanceDbContext db,
+        ClaimsPrincipal principal,
+        CancellationToken ct)
+    {
+        await validator.ValidateAndThrowAsync(command, ct);
+
+        var userId = GetUserId(principal);
+        if (userId is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        var account = await db.Accounts.FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId.Value, ct);
+        if (account is null)
+        {
+            return Results.NotFound();
+        }
+
+        AccountScopeText.TryParse(command.Scope, out var scope);
+        account.Scope = scope;
+        account.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        var response = await LoadAccountResponsesAsync(db, a => a.Id == account.Id, ct);
+        return Results.Ok(response.Single());
+    }
+
     // Shared join+mapping helper so the list handler and the PATCH handler never duplicate the
     // CreditCardDetail/Connection join logic.
     private static async Task<List<AccountResponse>> LoadAccountResponsesAsync(
@@ -270,6 +310,7 @@ public static class AccountsEndpoints
         a.CurrencyCode,
         a.IsHidden,
         a.IsManual,
+        a.Scope.ToString(),
         card is null
             ? null
             : new CreditCardResponse(
@@ -304,6 +345,7 @@ public static class AccountsEndpoints
         string CurrencyCode,
         bool IsHidden,
         bool IsManual,
+        string Scope,
         CreditCardResponse? CreditCard);
 
     private sealed record CreditCardResponse(

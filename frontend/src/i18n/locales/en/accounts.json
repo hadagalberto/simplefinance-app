@@ -54,5 +54,13 @@
     "submit": "Import",
     "done": "{{imported}} transactions imported, {{duplicates}} were already there.",
     "error": "The statement could not be imported. Try again."
+  },
+  "scope": {
+    "label": "Account use",
+    "Personal": "Personal",
+    "Business": "Business",
+    "badge": "Business",
+    "saved": "Account marked as {{scope}}.",
+    "hint": "Business accounts show under \"Business\" on the dashboard, reports and transactions."
   }
 }

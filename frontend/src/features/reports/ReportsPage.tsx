@@ -40,6 +40,7 @@ import {
   type NetWorthEvolutionDays,
 } from './api'
 import { formatCalendarDate } from '@/lib/calendarDate'
+import { ScopeSelector } from '@/features/scope/ScopeSelector'
 
 const DAYS_OPTIONS: NetWorthEvolutionDays[] = [30, 90, 365]
 const MONTH_KEYS = [
@@ -222,7 +223,10 @@ export function ReportsPage() {
 
   return (
     <div>
-      <h4 className="mb-3">{t('title')}</h4>
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+        <h4 className="mb-0">{t('title')}</h4>
+        <ScopeSelector />
+      </div>
 
       <MonthlySummarySection />
 

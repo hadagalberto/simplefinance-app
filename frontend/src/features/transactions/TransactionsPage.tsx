@@ -50,6 +50,7 @@ import {
   type TransactionFilters,
 } from '@/features/transactions/filters'
 import { formatCalendarDate } from '@/lib/calendarDate'
+import { ScopeSelector } from '@/features/scope/ScopeSelector'
 
 const SEARCH_DEBOUNCE_MS = 300
 const SKELETON_ROW_COUNT = 8
@@ -534,6 +535,7 @@ export function TransactionsPage() {
               </div>
             </Col>
             <Col xs="auto" className="d-flex align-items-center gap-2">
+              <ScopeSelector />
               {filtersActive && (
                 <Button variant="link" className="text-decoration-none" onClick={clearFilters}>
                   {t('filters.clearFilters')} {filterCount > 0 && <Badge bg="secondary">{filterCount}</Badge>}

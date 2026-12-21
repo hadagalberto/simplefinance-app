@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { apiFetch } from '@/lib/apiClient'
+import { scopeQuery, useScopeView } from '@/features/scope/accountScope'
 
 /**
  * Request/response contracts mirroring v1.0 Phase 5's exact GET /api/dashboard/*
@@ -82,11 +83,12 @@ export interface UpcomingDueDatesResponse {
 }
 
 export function useDashboardSummaryQuery(accessToken: string, dateFrom?: string, dateTo?: string) {
+  const scope = useScopeView()
   return useQuery({
-    queryKey: ['dashboard-summary', dateFrom, dateTo],
+    queryKey: ['dashboard-summary', dateFrom, dateTo, scope],
     queryFn: () =>
       apiFetch<DashboardSummary>(
-        `/api/dashboard/summary?dateFrom=${dateFrom}&dateTo=${dateTo}`,
+        `/api/dashboard/summary?dateFrom=${dateFrom}&dateTo=${dateTo}${scopeQuery(scope)}`,
         { accessToken }
       ),
     enabled: !!accessToken && !!dateFrom && !!dateTo,
@@ -94,11 +96,12 @@ export function useDashboardSummaryQuery(accessToken: string, dateFrom?: string,
 }
 
 export function useSpendingByCategoryQuery(accessToken: string, dateFrom?: string, dateTo?: string) {
+  const scope = useScopeView()
   return useQuery({
-    queryKey: ['dashboard-spending-by-category', dateFrom, dateTo],
+    queryKey: ['dashboard-spending-by-category', dateFrom, dateTo, scope],
     queryFn: () =>
       apiFetch<SpendingByCategoryResponse>(
-        `/api/dashboard/spending-by-category?dateFrom=${dateFrom}&dateTo=${dateTo}`,
+        `/api/dashboard/spending-by-category?dateFrom=${dateFrom}&dateTo=${dateTo}${scopeQuery(scope)}`,
         { accessToken }
       ),
     enabled: !!accessToken && !!dateFrom && !!dateTo,
@@ -106,9 +109,11 @@ export function useSpendingByCategoryQuery(accessToken: string, dateFrom?: strin
 }
 
 export function useIncomeExpenseQuery(accessToken: string) {
+  const scope = useScopeView()
   return useQuery({
-    queryKey: ['dashboard-income-expense'],
-    queryFn: () => apiFetch<IncomeExpenseResponse>('/api/dashboard/income-expense', { accessToken }),
+    queryKey: ['dashboard-income-expense', scope],
+    queryFn: () =>
+      apiFetch<IncomeExpenseResponse>(`/api/dashboard/income-expense${scopeQuery(scope, true)}`, { accessToken }),
     enabled: !!accessToken,
   })
 }

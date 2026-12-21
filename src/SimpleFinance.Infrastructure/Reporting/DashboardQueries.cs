@@ -47,46 +47,64 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
     private const string BankTypeParam = "BankType";
     private const string AcctCreditTypeParam = "AcctCreditType";
 
+    public Task<DashboardTotals> GetTotalsAsync(
+        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct) =>
+        GetTotalsAsync(userId, periodStart, periodEnd, scope: null, ct);
+
+    /// <summary>
+    /// Totals narrowed to one <see cref="AccountScope"/> (PF or PJ) when <paramref name="scope"/> is
+    /// set: balances, card debt and period income/expense count only that scope's accounts. Investments
+    /// and manual assets/liabilities have no account, so a scoped net worth leaves them out; they count
+    /// only in the unscoped (everything) view.
+    /// </summary>
     public async Task<DashboardTotals> GetTotalsAsync(
-        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct)
+        Guid userId, DateTime periodStart, DateTime periodEnd, AccountScope? scope, CancellationToken ct)
     {
         const string sql = """
             SELECT
                 COALESCE((SELECT SUM(a."Balance") FROM "Accounts" a
-                          WHERE a."UserId" = @UserId AND a."IsHidden" = false AND a."DeletedAt" IS NULL), 0)
+                          WHERE a."UserId" = @UserId AND a."IsHidden" = false AND a."DeletedAt" IS NULL
+                            AND (@Scope IS NULL OR a."Scope" = @Scope)), 0)
                 + COALESCE((SELECT SUM(i."Value") FROM "Investments" i
-                            WHERE i."UserId" = @UserId AND i."DeletedAt" IS NULL), 0)
+                            WHERE i."UserId" = @UserId AND i."DeletedAt" IS NULL AND @Scope IS NULL), 0)
                 - COALESCE((SELECT SUM(COALESCE(ccd."LastStatementBalance", 0)) FROM "CreditCardDetails" ccd
                             INNER JOIN "Accounts" ca ON ca."Id" = ccd."AccountId"
                             WHERE ca."UserId" = @UserId AND ca."Type" = @AcctCreditType
-                              AND ca."IsHidden" = false AND ca."DeletedAt" IS NULL), 0)
+                              AND ca."IsHidden" = false AND ca."DeletedAt" IS NULL
+                              AND (@Scope IS NULL OR ca."Scope" = @Scope)), 0)
                 + COALESCE((SELECT SUM(ma."Value") FROM "ManualAssets" ma
-                            WHERE ma."UserId" = @UserId AND ma."Kind" = @AssetKind AND ma."DeletedAt" IS NULL), 0)
+                            WHERE ma."UserId" = @UserId AND ma."Kind" = @AssetKind AND ma."DeletedAt" IS NULL
+                              AND @Scope IS NULL), 0)
                 - COALESCE((SELECT SUM(ml."Value") FROM "ManualAssets" ml
-                            WHERE ml."UserId" = @UserId AND ml."Kind" = @LiabilityKind AND ml."DeletedAt" IS NULL), 0)
+                            WHERE ml."UserId" = @UserId AND ml."Kind" = @LiabilityKind AND ml."DeletedAt" IS NULL
+                              AND @Scope IS NULL), 0)
                     AS "NetWorth",
 
                 COALESCE((SELECT SUM(ba."Balance") FROM "Accounts" ba
                           WHERE ba."UserId" = @UserId AND ba."Type" = @BankType
-                            AND ba."IsHidden" = false AND ba."DeletedAt" IS NULL), 0)
+                            AND ba."IsHidden" = false AND ba."DeletedAt" IS NULL
+                            AND (@Scope IS NULL OR ba."Scope" = @Scope)), 0)
                     AS "TotalBalance",
 
                 COALESCE((SELECT SUM(COALESCE(dccd."LastStatementBalance", 0)) FROM "CreditCardDetails" dccd
                           INNER JOIN "Accounts" da ON da."Id" = dccd."AccountId"
                           WHERE da."UserId" = @UserId AND da."Type" = @AcctCreditType
-                            AND da."IsHidden" = false AND da."DeletedAt" IS NULL), 0)
+                            AND da."IsHidden" = false AND da."DeletedAt" IS NULL
+                            AND (@Scope IS NULL OR da."Scope" = @Scope)), 0)
                     AS "TotalCardDebt",
 
                 COALESCE((SELECT SUM(ABS(ti."Amount")) FROM "Transactions" ti
                           WHERE ti."UserId" = @UserId AND ti."Date" >= @PeriodStart AND ti."Date" <= @PeriodEnd
                             AND ti."Type" = @TxnCreditType AND ti."IsTransfer" = false AND ti."IsHidden" = false
-                            AND ti."DeletedAt" IS NULL), 0)
+                            AND ti."DeletedAt" IS NULL
+                            AND (@Scope IS NULL OR EXISTS (SELECT 1 FROM "Accounts" sti WHERE sti."Id" = ti."AccountId" AND sti."Scope" = @Scope))), 0)
                     AS "PeriodIncome",
 
                 COALESCE((SELECT SUM(ABS(te."Amount")) FROM "Transactions" te
                           WHERE te."UserId" = @UserId AND te."Date" >= @PeriodStart AND te."Date" <= @PeriodEnd
                             AND te."Type" = @DebitType AND te."IsTransfer" = false AND te."IsHidden" = false
-                            AND te."DeletedAt" IS NULL), 0)
+                            AND te."DeletedAt" IS NULL
+                            AND (@Scope IS NULL OR EXISTS (SELECT 1 FROM "Accounts" ste WHERE ste."Id" = te."AccountId" AND ste."Scope" = @Scope))), 0)
                     AS "PeriodExpense";
             """;
 
@@ -101,6 +119,7 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
             AcctCreditType = (int)AccountType.Credit,
             AssetKind = (int)ManualAssetKind.Asset,
             LiabilityKind = (int)ManualAssetKind.Liability,
+            Scope = (int?)scope,
         };
 
         using var connection = connectionFactory.CreateConnection();
@@ -110,8 +129,13 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
         return await connection.QueryFirstAsync<DashboardTotals>(command);
     }
 
+    public Task<IReadOnlyList<CategorySpend>> GetCategorySpendAsync(
+        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct) =>
+        GetCategorySpendAsync(userId, periodStart, periodEnd, scope: null, ct);
+
+    /// <summary>Category spend, optionally only for the accounts of one <see cref="AccountScope"/>.</summary>
     public async Task<IReadOnlyList<CategorySpend>> GetCategorySpendAsync(
-        Guid userId, DateTime periodStart, DateTime periodEnd, CancellationToken ct)
+        Guid userId, DateTime periodStart, DateTime periodEnd, AccountScope? scope, CancellationToken ct)
     {
         const string sql = """
             SELECT
@@ -128,6 +152,7 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
               AND t."IsTransfer" = false
               AND t."IsHidden" = false
               AND t."DeletedAt" IS NULL
+              AND (@Scope IS NULL OR EXISTS (SELECT 1 FROM "Accounts" st WHERE st."Id" = t."AccountId" AND st."Scope" = @Scope))
             GROUP BY t."CategoryId", c."Name", c."Icon", c."Color"
             ORDER BY "Amount" DESC;
             """;
@@ -138,6 +163,7 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
             PeriodStart = periodStart,
             PeriodEnd = periodEnd,
             DebitType = (int)TransactionType.Debit,
+            Scope = (int?)scope,
         };
 
         using var connection = connectionFactory.CreateConnection();
@@ -148,8 +174,13 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
         return rows.ToList();
     }
 
+    public Task<IReadOnlyList<MonthlyIncomeExpense>> GetIncomeExpenseByMonthAsync(
+        Guid userId, DateTime rangeStart, DateTime rangeEnd, CancellationToken ct) =>
+        GetIncomeExpenseByMonthAsync(userId, rangeStart, rangeEnd, scope: null, ct);
+
+    /// <summary>Monthly income/expense, optionally only for the accounts of one <see cref="AccountScope"/>.</summary>
     public async Task<IReadOnlyList<MonthlyIncomeExpense>> GetIncomeExpenseByMonthAsync(
-        Guid userId, DateTime rangeStart, DateTime rangeEnd, CancellationToken ct)
+        Guid userId, DateTime rangeStart, DateTime rangeEnd, AccountScope? scope, CancellationToken ct)
     {
         // A month with zero matching transactions is simply absent from the result — gap-filling
         // (e.g. producing a zero row for every month in the requested range) is the caller's
@@ -166,6 +197,7 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
               AND t."IsTransfer" = false
               AND t."IsHidden" = false
               AND t."DeletedAt" IS NULL
+              AND (@Scope IS NULL OR EXISTS (SELECT 1 FROM "Accounts" st WHERE st."Id" = t."AccountId" AND st."Scope" = @Scope))
             GROUP BY EXTRACT(YEAR FROM t."Date"), EXTRACT(MONTH FROM t."Date")
             ORDER BY "Year", "Month";
             """;
@@ -177,6 +209,7 @@ public sealed class DashboardQueries(IDbConnectionFactory connectionFactory) : I
             RangeEnd = rangeEnd,
             DebitType = (int)TransactionType.Debit,
             TxnCreditType = (int)TransactionType.Credit,
+            Scope = (int?)scope,
         };
 
         using var connection = connectionFactory.CreateConnection();

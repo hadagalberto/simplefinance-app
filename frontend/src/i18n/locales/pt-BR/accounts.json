@@ -54,5 +54,13 @@
     "submit": "Importar",
     "done": "{{imported}} lançamentos importados, {{duplicates}} já existiam.",
     "error": "Não foi possível importar o extrato. Tente novamente."
+  },
+  "scope": {
+    "label": "Uso da conta",
+    "Personal": "Pessoal (PF)",
+    "Business": "Empresa (PJ)",
+    "badge": "PJ",
+    "saved": "Conta marcada como {{scope}}.",
+    "hint": "Contas da empresa aparecem em \"Empresa (PJ)\" no painel, nos relatórios e nas transações."
   }
 }

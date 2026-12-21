@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SimpleFinance.Application.Budgets;
 using SimpleFinance.Application.Common;
+using SimpleFinance.Domain.Enums;
 using SimpleFinance.Infrastructure.Persistence;
 using SimpleFinance.Infrastructure.Reporting;
 
@@ -56,9 +57,9 @@ public sealed class DashboardService(SimpleFinanceDbContext db, DashboardQueries
     /// <summary>DASH-01: a thin pass-through to DashboardQueries.GetTotalsAsync, adding PeriodNet
     /// (the only field DashboardQueries itself doesn't compute).</summary>
     public async Task<DashboardSummaryResult> GetSummaryAsync(
-        Guid userId, DateTime dateFrom, DateTime dateTo, CancellationToken ct)
+        Guid userId, DateTime dateFrom, DateTime dateTo, CancellationToken ct, AccountScope? scope = null)
     {
-        var totals = await dashboardQueries.GetTotalsAsync(userId, dateFrom, dateTo, ct);
+        var totals = await dashboardQueries.GetTotalsAsync(userId, dateFrom, dateTo, scope, ct);
 
         return new DashboardSummaryResult(
             totals.NetWorth,
@@ -75,9 +76,9 @@ public sealed class DashboardService(SimpleFinanceDbContext db, DashboardQueries
     /// remaining groups beyond the top 5 into a single synthetic trailing "Others" item.
     /// TotalAmount always sums EVERY returned group, not just the top 5.</summary>
     public async Task<SpendingByCategoryResult> GetSpendingByCategoryAsync(
-        Guid userId, DateTime dateFrom, DateTime dateTo, CancellationToken ct)
+        Guid userId, DateTime dateFrom, DateTime dateTo, CancellationToken ct, AccountScope? scope = null)
     {
-        var rows = await dashboardQueries.GetCategorySpendAsync(userId, dateFrom, dateTo, ct);
+        var rows = await dashboardQueries.GetCategorySpendAsync(userId, dateFrom, dateTo, scope, ct);
 
         // DashboardQueries already orders by Amount DESC, but re-assert here -- this method's
         // correctness must never depend on the caller's internal ordering implementation detail.
@@ -112,13 +113,14 @@ public sealed class DashboardService(SimpleFinanceDbContext db, DashboardQueries
     /// DashboardQueries.GetIncomeExpenseByMonthAsync, then gap-fills every (year, month) in the
     /// requested range with no matching row so the response always has exactly monthsBack items in
     /// chronological order -- the frontend chart must never receive a sparse/reordered series.</summary>
-    public async Task<IncomeExpenseResult> GetIncomeExpenseAsync(Guid userId, int monthsBack, CancellationToken ct)
+    public async Task<IncomeExpenseResult> GetIncomeExpenseAsync(
+        Guid userId, int monthsBack, CancellationToken ct, AccountScope? scope = null)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var (currentMonthStart, rangeEnd) = UtcCalendar.MonthBounds(now.Year, now.Month);
         var rangeStartMonth = currentMonthStart.AddMonths(-(monthsBack - 1));
 
-        var rows = await dashboardQueries.GetIncomeExpenseByMonthAsync(userId, rangeStartMonth, rangeEnd, ct);
+        var rows = await dashboardQueries.GetIncomeExpenseByMonthAsync(userId, rangeStartMonth, rangeEnd, scope, ct);
         var byMonth = rows.ToDictionary(r => (r.Year, r.Month));
 
         var items = new List<IncomeExpenseMonthResult>(monthsBack);

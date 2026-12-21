@@ -51,6 +51,7 @@ public static class TransactionsEndpoints
         decimal? amountMin,
         decimal? amountMax,
         string? search,
+        string? scope,
         SimpleFinanceDbContext db,
         HttpRequest request,
         ClaimsPrincipal principal,
@@ -62,7 +63,18 @@ public static class TransactionsEndpoints
             return Results.Unauthorized();
         }
 
+        if (!QueryScope.TryParse(scope, out var accountScope))
+        {
+            return QueryScope.Invalid();
+        }
+
         var query = db.Transactions.Where(t => t.UserId == userId.Value);
+
+        // PF/PJ: only transactions whose account belongs to the chosen scope.
+        if (accountScope is { } wantedScope)
+        {
+            query = query.Where(t => db.Accounts.Any(a => a.Id == t.AccountId && a.Scope == wantedScope));
+        }
 
         if (dateFrom is { } from)
         {

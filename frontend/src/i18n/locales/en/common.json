@@ -29,5 +29,11 @@
     "amountPositive": "Enter an amount greater than zero",
     "iconRequired": "Choose an icon",
     "colorRequired": "Choose a color"
+  },
+  "scope": {
+    "label": "Show finances",
+    "all": "All",
+    "Personal": "Personal",
+    "Business": "Business"
   }
 }

@@ -4,6 +4,7 @@ import type { IncomeExpenseMonthItem } from '@/components/charts/IncomeExpenseBa
 import type { NetWorthEvolutionPoint } from '@/features/networth/api'
 import type { RecurringListResponse } from '@/features/recurring/api'
 import { apiFetch } from '@/lib/apiClient'
+import { useScopeView } from '@/features/scope/accountScope'
 
 /**
  * Request/response contracts mirroring v1.0 Phase 7's exact GET /api/reports/*
@@ -71,11 +72,13 @@ function buildQuery(params: Record<string, string | number | undefined>): string
 }
 
 export function useSpendingByCategoryReportQuery(accessToken: string, dateFrom?: string, dateTo?: string) {
+  const view = useScopeView()
+  const scope = view === 'all' ? undefined : view
   return useQuery({
-    queryKey: ['reports-spending-by-category', dateFrom, dateTo],
+    queryKey: ['reports-spending-by-category', dateFrom, dateTo, view],
     queryFn: () =>
       apiFetch<CategorySpendItem[]>(
-        `/api/reports/spending-by-category${buildQuery({ dateFrom, dateTo })}`,
+        `/api/reports/spending-by-category${buildQuery({ dateFrom, dateTo, scope })}`,
         { accessToken }
       ),
     enabled: !!accessToken && !!dateFrom && !!dateTo,
@@ -83,11 +86,13 @@ export function useSpendingByCategoryReportQuery(accessToken: string, dateFrom?:
 }
 
 export function useIncomeExpenseReportQuery(accessToken: string, dateFrom?: string, dateTo?: string) {
+  const view = useScopeView()
+  const scope = view === 'all' ? undefined : view
   return useQuery({
-    queryKey: ['reports-income-expense', dateFrom, dateTo],
+    queryKey: ['reports-income-expense', dateFrom, dateTo, view],
     queryFn: () =>
       apiFetch<IncomeExpenseMonthItem[]>(
-        `/api/reports/income-expense${buildQuery({ dateFrom, dateTo })}`,
+        `/api/reports/income-expense${buildQuery({ dateFrom, dateTo, scope })}`,
         { accessToken }
       ),
     enabled: !!accessToken && !!dateFrom && !!dateTo,
@@ -104,11 +109,13 @@ export function useNetWorthEvolutionReportQuery(accessToken: string, days: NetWo
 }
 
 export function useCashFlowByAccountQuery(accessToken: string, dateFrom?: string, dateTo?: string) {
+  const view = useScopeView()
+  const scope = view === 'all' ? undefined : view
   return useQuery({
-    queryKey: ['reports-cash-flow-by-account', dateFrom, dateTo],
+    queryKey: ['reports-cash-flow-by-account', dateFrom, dateTo, view],
     queryFn: () =>
       apiFetch<CashFlowByAccountItem[]>(
-        `/api/reports/cash-flow-by-account${buildQuery({ dateFrom, dateTo })}`,
+        `/api/reports/cash-flow-by-account${buildQuery({ dateFrom, dateTo, scope })}`,
         { accessToken }
       ),
     enabled: !!accessToken && !!dateFrom && !!dateTo,
@@ -116,11 +123,13 @@ export function useCashFlowByAccountQuery(accessToken: string, dateFrom?: string
 }
 
 export function useCardStatementsQuery(accessToken: string, dateFrom?: string, dateTo?: string) {
+  const view = useScopeView()
+  const scope = view === 'all' ? undefined : view
   return useQuery({
-    queryKey: ['reports-card-statements', dateFrom, dateTo],
+    queryKey: ['reports-card-statements', dateFrom, dateTo, view],
     queryFn: () =>
       apiFetch<CardStatementItem[]>(
-        `/api/reports/card-statements${buildQuery({ dateFrom, dateTo })}`,
+        `/api/reports/card-statements${buildQuery({ dateFrom, dateTo, scope })}`,
         { accessToken }
       ),
     enabled: !!accessToken && !!dateFrom && !!dateTo,
