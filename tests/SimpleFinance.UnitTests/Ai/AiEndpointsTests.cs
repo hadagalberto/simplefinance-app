@@ -63,6 +63,32 @@ public class AiEndpointsTests
     }
 
     [Fact]
+    public async Task GetOllamaModels_NoAuthToken_Returns401()
+    {
+        using var factory = new AiApiFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/ai/ollama/models");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetOllamaModels_ServerDown_Returns200NotReachable()
+    {
+        using var factory = new AiApiFactory();
+        using var client = factory.CreateClient();
+        var (accessToken, _) = await SetupAndLoginAsync(client);
+
+        var response = await client.SendAsync(AuthedGet("/api/ai/ollama/models", accessToken));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
+        Assert.False(body.GetProperty("reachable").GetBoolean());
+        Assert.Equal(0, body.GetProperty("models").GetArrayLength());
+    }
+
+    [Fact]
     public async Task GetSettings_ReportsKeyPresenceButNeverTheKeyValue()
     {
         using var factory = new AiApiFactory();
@@ -435,6 +461,8 @@ public class AiEndpointsTests
                     // DeepSeek key present, OpenAI key absent — exercises both branches of the
                     // key-present projection.
                     ["Ai:DeepSeekApiKey"] = DeepSeekKeySentinel,
+                    // Nothing listens here: the Ollama model list must report "not reachable", not fail.
+                    ["Ai:Ollama:BaseUrl"] = "http://127.0.0.1:9/",
                 });
             });
 

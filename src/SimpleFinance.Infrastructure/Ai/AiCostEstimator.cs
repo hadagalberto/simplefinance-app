@@ -10,7 +10,8 @@ namespace SimpleFinance.Infrastructure.Ai;
 /// (never hardcoded model strings) so the deepseek rename / any price change is a config edit
 /// (RESEARCH Pitfall 2). A conservative v1 uses the cache-miss input rate. Unknown models estimate
 /// 0 (the row is still recorded) and log a warning — never throw, never block a call (a mistyped
-/// model must not silently disable AI or double-charge). Registered as a Singleton (stateless).
+/// model must not silently disable AI or double-charge). Local <c>ollama/*</c> models are always $0
+/// with no warning. Registered as a Singleton (stateless).
 /// </summary>
 public sealed class AiCostEstimator(IOptions<AiOptions> options, ILogger<AiCostEstimator> logger)
 {
@@ -18,6 +19,12 @@ public sealed class AiCostEstimator(IOptions<AiOptions> options, ILogger<AiCostE
 
     public decimal Estimate(string model, int promptTokens, int completionTokens)
     {
+        // Local Ollama models run on the user's own server: always free, no rate row needed.
+        if (Routing.LlmProviderResolver.Resolve(model) == Domain.Enums.AiProvider.Ollama)
+        {
+            return 0m;
+        }
+
         var pricing = ResolvePricing(model);
         if (pricing is null)
         {

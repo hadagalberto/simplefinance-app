@@ -2,6 +2,7 @@ using SimpleFinance.Application.Ai;
 using SimpleFinance.Domain.Enums;
 using SimpleFinance.Infrastructure.Ai.Anthropic;
 using SimpleFinance.Infrastructure.Ai.DeepSeek;
+using SimpleFinance.Infrastructure.Ai.Ollama;
 using SimpleFinance.Infrastructure.Ai.OpenRouter;
 
 namespace SimpleFinance.Infrastructure.Ai.Routing;
@@ -20,11 +21,13 @@ public sealed class RoutingLlmClient : ILlmClient
     public RoutingLlmClient(
         Lazy<DeepSeekLlmClient> deepSeek,
         Lazy<AnthropicLlmClient> anthropic,
-        Lazy<OpenRouterLlmClient> openRouter)
+        Lazy<OpenRouterLlmClient> openRouter,
+        Lazy<OllamaLlmClient> ollama)
         : this(provider => provider switch
         {
             AiProvider.Anthropic => anthropic.Value,
             AiProvider.OpenRouter => openRouter.Value,
+            AiProvider.Ollama => ollama.Value,
             _ => deepSeek.Value,
         })
     {

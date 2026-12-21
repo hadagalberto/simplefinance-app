@@ -37,6 +37,18 @@ public class AiOptions
     public AiProviderEndpoint OpenRouter { get; set; } = new() { BaseUrl = "https://openrouter.ai/api/v1/" };
 
     /// <summary>
+    /// Local Ollama server root (Ai__Ollama__BaseUrl), WITHOUT <c>/v1</c>: chat goes to its
+    /// OpenAI-compatible <c>v1/chat/completions</c> and the model list to <c>api/tags</c>. No key.
+    /// </summary>
+    public AiProviderEndpoint Ollama { get; set; } = new() { BaseUrl = "http://localhost:11434/" };
+
+    /// <summary>
+    /// Per-call timeout for local Ollama chat (Ai__OllamaTimeoutSeconds). Local models on a CPU can take
+    /// minutes for a categorization batch, far beyond the cloud clients' resilience timeouts.
+    /// </summary>
+    public int OllamaTimeoutSeconds { get; set; } = 300;
+
+    /// <summary>
     /// OpenAI embeddings model — config-driven (Ai:OpenAiEmbeddingModel), never a hard-coded literal
     /// in the client (same rule as the chat models). Defaults to <c>text-embedding-3-small</c> (1536
     /// dims, CONTEXT lock); the <see cref="Pricing"/> table must carry a matching rate row.
